@@ -2,7 +2,7 @@ import axios from 'axios'
 import { getToken, setToken, clearEncryptionKeys } from '../lib/crypto'
 import { apiBaseUrl } from '../lib/apiBase.js'
 
-const api = axios.create({ baseURL: apiBaseUrl() })
+const api = axios.create({ baseURL: apiBaseUrl(), timeout: 60000 })
 
 api.interceptors.request.use((cfg) => {
   const token = getToken()
@@ -18,7 +18,9 @@ api.interceptors.response.use(
       clearEncryptionKeys()
       window.dispatchEvent(new CustomEvent('tr:auth-expired'))
     }
-    const message = error.response?.data?.error || error.message || '请求失败'
+    const message = error.code === 'ECONNABORTED' || /timeout/i.test(error.message || '')
+      ? '请求超时，请检查网络（VPN）后重试'
+      : error.response?.data?.error || error.message || '请求失败'
     return Promise.reject(message)
   }
 )

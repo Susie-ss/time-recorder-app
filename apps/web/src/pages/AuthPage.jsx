@@ -72,7 +72,7 @@ export default function AuthPage() {
     setDemoLoading(true)
     try {
       const password = randomDemoPassword()
-      const data = await api.post('/auth/demo/login', { password })
+      const data = await api.post('/auth/demo/login', { password }, { timeout: 30000 })
       const keys = await deriveEncryptionKeys(password, data.user.email)
       setEncryptionKeys(keys)
       setAuth(data.token, data.user)
