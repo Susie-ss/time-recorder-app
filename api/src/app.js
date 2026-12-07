@@ -12,6 +12,7 @@ const DEFAULT_ORIGINS = [
   'http://localhost:4173',
   'http://localhost:3002',
   'http://localhost',
+  'https://localhost',
   'capacitor://localhost',
   'https://time-recorder-app.vercel.app'
 ];
