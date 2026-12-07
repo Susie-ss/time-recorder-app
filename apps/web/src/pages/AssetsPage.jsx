@@ -189,7 +189,13 @@ function AddAssetModal({ onClose }) {
           {Object.entries(TYPE_INFO).map(([v, { label, icon: Icon, color }]) => {
             const tc = TYPE_CLASSES[color]
             return (
-              <button key={v} onClick={() => set('type', v)}
+              <button key={v} onClick={() => {
+                if (v !== form.type) {
+                  setFile(null)
+                  if (fileRef.current) fileRef.current.value = ''
+                }
+                set('type', v)
+              }}
                 className={`p-3 rounded-2xl border text-center transition-all
                   ${form.type === v ? tc.active : 'border-slate-800 glass-card'}`}>
                 <Icon className={`w-5 h-5 mx-auto mb-1 ${form.type === v ? tc.activeIcon : 'text-slate-500'}`} size={20} />

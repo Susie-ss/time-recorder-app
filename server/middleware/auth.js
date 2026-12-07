@@ -31,13 +31,14 @@ async function auth(req, res, next) {
         return res.status(401).json({ error: '演示会话已结束，请重新进入' });
       }
       if (isExpiredDemo(user)) {
-        await maybePruneDemoUsers();
+        maybePruneDemoUsers().catch(() => {});
         return res.status(401).json({ error: '演示会话已结束，请重新进入' });
       }
     }
     // Throttled sweep so expired demo data is also removed on serverless
     // deployments where a background interval is not guaranteed to run.
-    await maybePruneDemoUsers();
+    // Fire-and-forget: pruning must never delay the actual request.
+    maybePruneDemoUsers().catch(() => {});
     req.user = payload;
     next();
   } catch {

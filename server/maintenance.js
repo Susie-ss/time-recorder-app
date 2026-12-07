@@ -85,9 +85,11 @@ async function pruneExpiredDemoUsers() {
     await removeDemoUser(legacyId, legacyEmail);
   }
 
-  const ids = await db.smembers(DEMO_USERS_KEY);
+  const ids = (await db.smembers(DEMO_USERS_KEY)) || [];
   const cutoff = Date.now() - DEMO_TTL_MS;
-  for (const id of ids || []) {
+  // Cap per sweep so a large backlog cannot turn one login into hundreds of
+  // sequential round-trips; the rest is handled by the next sweep.
+  for (const id of ids.slice(0, 100)) {
     const raw = await db.get(`user:${id}`);
     const user = raw ? JSON.parse(raw) : null;
     if (!user || !user.is_demo || Date.parse(user.created_at) < cutoff) {

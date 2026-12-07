@@ -6,6 +6,7 @@ const REDIS_URL = process.env.REDIS_URL;
 
 const redis = new Redis(REDIS_URL, {
   connectTimeout: 10000,
+  commandTimeout: 8000,
   maxRetriesPerRequest: 2,
   retryStrategy(times) {
     if (times > 2) return null;

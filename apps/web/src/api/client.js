@@ -26,7 +26,7 @@ api.interceptors.response.use(
 )
 
 export function apiUpload(path, formData, method = 'POST') {
-  return api.request({ url: path, method, data: formData })
+  return api.request({ url: path, method, data: formData, timeout: 180000 })
 }
 
 export default api

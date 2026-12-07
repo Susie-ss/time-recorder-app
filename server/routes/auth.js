@@ -121,7 +121,8 @@ router.post('/demo/login', async (req, res, next) => {
       return res.status(400).json({ error: '演示会话密码无效' });
     }
 
-    await pruneExpiredDemoUsers();
+    // Never block login on the sweep; it runs in the background.
+    pruneExpiredDemoUsers().catch(() => {});
 
     const id = uuidv4();
     const email = `demo-${uuidv4()}@${DEMO_EMAIL_DOMAIN}`;
