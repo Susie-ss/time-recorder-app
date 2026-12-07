@@ -80,6 +80,51 @@ jobs:
               path.write_text(text)
           PY
 
+      - name: Grant WebView media permissions
+        working-directory: apps/web
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          p = Path('android/app/src/main/java/com/timerecorder/app/MainActivity.java')
+          text = p.read_text()
+          if 'onPermissionRequest' in text:
+              raise SystemExit(0)
+          text = text.replace(
+              'import com.getcapacitor.BridgeActivity;',
+              'import android.Manifest;\n'
+              'import android.content.pm.PackageManager;\n'
+              'import android.os.Bundle;\n'
+              'import android.webkit.PermissionRequest;\n'
+              'import com.getcapacitor.BridgeActivity;\n'
+              'import com.getcapacitor.BridgeWebChromeClient;',
+              1)
+          body = '''{
+            @Override
+            public void onCreate(Bundle savedInstanceState) {
+              super.onCreate(savedInstanceState);
+              if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
+                  || checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA}, 101);
+              }
+              this.bridge.getWebView().setWebChromeClient(new BridgeWebChromeClient(this.bridge) {
+                @Override
+                public void onPermissionRequest(final PermissionRequest request) {
+                  runOnUiThread(new Runnable() {
+                    @Override public void run() { request.grant(request.getResources()); }
+                  });
+                }
+              });
+            }
+          }'''
+          text2, n = re.subn(r'public class MainActivity extends BridgeActivity\s*\{\s*\}',
+                             'public class MainActivity extends BridgeActivity ' + body, text, count=1)
+          if n == 0:
+              raise SystemExit('MainActivity template not matched')
+          p.write_text(text2)
+          print(text2)
+          PY
+
       - name: Sync Capacitor
         working-directory: apps/web
         run: pnpm exec cap sync android
