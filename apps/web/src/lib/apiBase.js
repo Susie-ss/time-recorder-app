@@ -1,4 +1,4 @@
-const DEFAULT_PROD_ORIGIN = 'https://time-recorder-app-git-main-ss-xtyy3.vercel.app'
+const DEFAULT_PROD_ORIGIN = 'https://time-recorder-app.vercel.app'
 
 export function isNativeShell() {
   if (typeof window === 'undefined') return false
