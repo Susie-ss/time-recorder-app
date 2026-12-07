@@ -137,7 +137,7 @@ export default function AuthPage() {
           {mode === 'register' && (
             <div className="rounded-2xl border border-amber-800/30 bg-amber-950/20 p-4 flex items-start space-x-2">
               <ShieldCheck className="w-4 h-4 text-amber-400 mt-0.5 flex-shrink-0" />
-              <p className="text-[11px] leading-relaxed text-amber-200/80">
+              <p className="text-[11px] leading-relaxed text-amber-200">
                 密码不会上传服务器，也没法找回。忘记密码后，已加密的资产和留声都无法恢复。
               </p>
             </div>

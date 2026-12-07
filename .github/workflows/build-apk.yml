@@ -4,6 +4,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      api_base:
+        description: '测试包 API 地址（如 http://192.168.1.5:3002），留空使用线上地址'
+        required: false
+        default: ''
 
 jobs:
   build:
@@ -49,6 +54,8 @@ jobs:
 
       - name: Build web app
         working-directory: apps/web
+        env:
+          VITE_API_BASE: ${{ inputs.api_base }}
         run: pnpm exec vite build
 
       - name: Add Android platform

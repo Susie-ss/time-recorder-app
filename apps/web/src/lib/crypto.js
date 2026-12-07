@@ -1,3 +1,5 @@
+import { isNativeShell, nativeApiOrigin } from './apiBase.js'
+
 const TOKEN_KEY = 'timerecorder_token'
 const ENC_KEYS = 'timerecorder_keys_v2'
 const ENC_KEY = 'timerecorder_enckey'
@@ -280,7 +282,7 @@ export async function decryptAttachmentBase64(b64, mimeType) {
 export async function fetchDecryptedBlob(url, fileName) {
   const token = getToken()
   const headers = token ? { Authorization: 'Bearer ' + token } : {}
-  const apiBase = window.Capacitor?.isNativePlatform?.() ? 'https://time-recorder-app.vercel.app' : ''
+  const apiBase = isNativeShell() ? nativeApiOrigin() : ''
   const res = await fetch(apiBase + url, { headers })
   if (!res.ok) throw new Error('文件加载失败')
   const bytes = await decryptAttachmentBytes(new Uint8Array(await res.arrayBuffer()))
@@ -290,7 +292,7 @@ export async function fetchDecryptedBlob(url, fileName) {
 export async function fetchDecryptedMessageBlob(messageId) {
   const token = getToken()
   const headers = token ? { Authorization: 'Bearer ' + token } : {}
-  const apiBase = window.Capacitor?.isNativePlatform?.() ? 'https://time-recorder-app.vercel.app' : ''
+  const apiBase = isNativeShell() ? nativeApiOrigin() : ''
   const res = await fetch(`${apiBase}/api/messages/${messageId}/file?t=${Date.now()}`, { headers })
   if (!res.ok) throw new Error('附件加载失败')
   const data = await res.json()
@@ -301,7 +303,7 @@ export async function fetchDecryptedMessageBlob(messageId) {
 export async function fetchDecryptedChatBlob(relativeId, messageId) {
   const token = getToken()
   const headers = token ? { Authorization: 'Bearer ' + token } : {}
-  const apiBase = window.Capacitor?.isNativePlatform?.() ? 'https://time-recorder-app.vercel.app' : ''
+  const apiBase = isNativeShell() ? nativeApiOrigin() : ''
   const res = await fetch(
     `${apiBase}/api/relatives/${relativeId}/chat/${messageId}/file?t=${Date.now()}`,
     { headers }

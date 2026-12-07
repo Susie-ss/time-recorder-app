@@ -161,6 +161,8 @@ GitHub Actions 会在 `main` 分支推送时构建 debug APK，自动写入录�
 
 > 环境要求：Android SDK 36、JDK 21、Capacitor 8。
 
+原生包默认请求线上 `https://time-recorder-app.vercel.app`。如果要连本机调试，可在 GitHub Actions 手动运行 `Build Android APK`，把 `api_base` 填成电脑的局域网地址（如 `http://192.168.10.48:3002`，手机与电脑需在同一 Wi-Fi），产物会打到该地址；也可以在本地构建时设置环境变量 `VITE_API_BASE`。
+
 ---
 
 ## 📋 主要接口
@@ -202,6 +204,7 @@ GitHub Actions 会在 `main` 分支推送时构建 debug APK，自动写入录�
 - 尚未实现声音克隆：语音回复使用设备系统音色，不模仿素材里的原声；也不基于原声做检索。
 - 照片「活起来」默认只是轻微动效；真实口型 / 对话视频依赖用户自备的付费视频模型。
 - 在线模型（免费或自定义）都能看到发送的聊天内容，请勿输入敏感信息。
+- 线上 Vercel 部署需要配置 `JWT_SECRET`；数据持久化需配置 `REDIS_URL`，否则 Serverless 下文件存储不可靠。
 - Vercel Serverless 的 `/tmp` 不适合持久化附件；生产环境请配置 `REDIS_URL`（附件写入 KV），或后续接入对象存储。
 - 演示账号每次退出都会重置，不适合保存长期数据。
 - 真实 Android 设备上的麦克风、相机与中文语音合成仍需按上方清单人工验收。

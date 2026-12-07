@@ -338,6 +338,7 @@ html, body, #root {
         html.light :is(#app, #modal-overlay, #chat-modal) .text-emerald-400 { color: #047857 !important; }
         html.light :is(#app, #modal-overlay, #chat-modal) .text-green-300,
         html.light :is(#app, #modal-overlay, #chat-modal) .text-green-400 { color: #15803d !important; }
+        html.light :is(#app, #modal-overlay, #chat-modal) .text-amber-200,
         html.light :is(#app, #modal-overlay, #chat-modal) .text-amber-300,
         html.light :is(#app, #modal-overlay, #chat-modal) .text-amber-400 { color: #b45309 !important; }
         html.light :is(#app, #modal-overlay, #chat-modal) .text-red-300,

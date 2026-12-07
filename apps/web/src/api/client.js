@@ -1,14 +1,8 @@
 import axios from 'axios'
 import { getToken, setToken, clearEncryptionKeys } from '../lib/crypto'
+import { apiBaseUrl } from '../lib/apiBase.js'
 
-const isCapacitorNative = typeof window !== 'undefined' &&
-  (window.Capacitor?.isNativePlatform?.() === true || window.location.protocol === 'capacitor:')
-
-const baseURL = isCapacitorNative
-  ? 'https://time-recorder-app.vercel.app/api'
-  : '/api'
-
-const api = axios.create({ baseURL })
+const api = axios.create({ baseURL: apiBaseUrl() })
 
 api.interceptors.request.use((cfg) => {
   const token = getToken()

@@ -3,6 +3,7 @@ import { getAIResponse } from './ai'
 import { getModelSettings, hasCustomChat, hasAnimation } from './modelSettings'
 import { fetchDecryptedBlob, getToken } from './crypto'
 import { compressBlobToDataUrl } from './image'
+import { isNativeShell, nativeApiOrigin } from './apiBase.js'
 
 function memoryLines(relative) {
   const lines = []
@@ -63,7 +64,7 @@ export async function requestPhotoAnimation({ photoMaterial, prompt = '' }) {
   const blob = await fetchDecryptedBlob(photoMaterial.file_url, photoMaterial.file_name)
   const image = await compressBlobToDataUrl(blob, 1024, 0.85)
   const token = getToken()
-  const apiBase = window.Capacitor?.isNativePlatform?.() ? 'https://time-recorder-app.vercel.app' : ''
+  const apiBase = isNativeShell() ? nativeApiOrigin() : ''
 
   const res = await fetch(`${apiBase}/api/ai/animate`, {
     method: 'POST',
