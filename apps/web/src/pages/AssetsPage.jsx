@@ -1,7 +1,8 @@
-import React, { useState, useRef } from 'react'
+import React, { useState, useRef, useEffect } from 'react'
 import { useStore } from '../store'
 import Modal from '../components/Modal'
-import { Plus, FileText, Image, File, Trash2, Eye, Tag } from 'lucide-react'
+import { fetchDecryptedBlob, downloadEncryptedFile } from '../lib/crypto'
+import { Plus, FileText, Image, File, Trash2, Download } from 'lucide-react'
 
 const TYPE_INFO = {
   text:     { label: '文本', icon: FileText, color: 'purple' },
@@ -9,18 +10,67 @@ const TYPE_INFO = {
   document: { label: '文档', icon: File,     color: 'amber' },
 }
 
+const TYPE_CLASSES = {
+  purple: {
+    tile: 'bg-purple-950/60 border-purple-800/30',
+    icon: 'text-purple-400',
+    active: 'border-purple-600 bg-purple-950/40',
+    activeIcon: 'text-purple-400',
+    activeText: 'text-purple-300'
+  },
+  blue: {
+    tile: 'bg-blue-950/60 border-blue-800/30',
+    icon: 'text-blue-400',
+    active: 'border-blue-600 bg-blue-950/40',
+    activeIcon: 'text-blue-400',
+    activeText: 'text-blue-300'
+  },
+  amber: {
+    tile: 'bg-amber-950/60 border-amber-800/30',
+    icon: 'text-amber-400',
+    active: 'border-amber-600 bg-amber-950/40',
+    activeIcon: 'text-amber-400',
+    activeText: 'text-amber-300'
+  }
+}
+
+function EncryptedImage({ asset, className }) {
+  const [url, setUrl] = useState('')
+  const [failed, setFailed] = useState(false)
+
+  useEffect(() => {
+    let active = true
+    let objectUrl = ''
+    setFailed(false)
+    setUrl('')
+    fetchDecryptedBlob(`/api/assets/${asset.id}/file`, asset.file_name)
+      .then((blob) => {
+        objectUrl = URL.createObjectURL(blob)
+        if (active) setUrl(objectUrl)
+      })
+      .catch(() => {
+        if (active) setFailed(true)
+      })
+    return () => {
+      active = false
+      if (objectUrl) URL.revokeObjectURL(objectUrl)
+    }
+  }, [asset.id, asset.file_name])
+
+  if (failed) return <div className="text-xs text-slate-500 p-3">图片加载失败</div>
+  if (!url) return <div className="text-xs text-slate-500 p-3">图片加载中…</div>
+  return <img src={url} alt={asset.title} className={className} />
+}
+
 export default function AssetsPage() {
   const { assets, addAsset, deleteAsset, showToast } = useStore()
   const [modal, setModal] = useState(null) // null | 'add' | { asset }
-  const [filter, setFilter] = useState('all')
-
-  const filtered = filter === 'all' ? assets : assets.filter(a => a.type === filter)
 
   const openDetail = (asset) => setModal({ asset })
   const closeModal = () => setModal(null)
 
   const handleDelete = async (id) => {
-    if (!confirm('确定删除这个资产凭证？')) return
+    if (!confirm('确定删除这项资产？')) return
     try {
       await deleteAsset(id)
       showToast('资产已删除', 'success')
@@ -28,78 +78,78 @@ export default function AssetsPage() {
     } catch (e) { showToast(e, 'error') }
   }
 
+  const typeMeta = (asset) => {
+    if (asset.type === 'image') return { icon: Image, label: '图片', subtitle: asset.file_name ? `📎 ${asset.file_name}` : '图片已加密' }
+    if (asset.type === 'document') return { icon: File, label: '文档', subtitle: asset.file_name ? `📎 ${asset.file_name}` : '文档已加密' }
+    return { icon: FileText, label: '文字记录', subtitle: asset.content ? asset.content.slice(0, 24) : '已加密保存' }
+  }
+
   return (
-    <div className="space-y-4">
-      {/* Filter */}
-      <div className="flex space-x-2 overflow-x-auto no-scrollbar pb-1">
-        {[['all','全部'], ['text','文字'], ['image','图片'], ['document','文件']].map(([v, l]) => (
-          <button key={v} onClick={() => setFilter(v)}
-            className={`px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all
-              ${filter === v ? 'bg-purple-600 text-white' : 'glass-card border border-slate-800 text-slate-400'}`}>
-            {l}
-          </button>
-        ))}
+    <section className="py-4 space-y-4">
+      <div className="flex justify-between items-end mb-2">
+        <h2 className="text-2xl font-bold text-slate-100">资产库</h2>
+        <button
+          onClick={() => setModal('add')}
+          className="w-8 h-8 bg-blue-600 text-white rounded-lg flex items-center justify-center shadow-lg hover:bg-blue-500 active:scale-95 transition-all"
+        >
+          <Plus className="w-5 h-5" />
+        </button>
       </div>
 
-      {/* Grid */}
-      {filtered.length === 0 ? (
-        <div className="text-center py-16 text-slate-600 space-y-2">
-          <File className="w-10 h-10 mx-auto opacity-30" />
-          <p className="text-sm">暂无资产凭证</p>
+      {assets.length === 0 ? (
+        <div className="text-center py-16 text-slate-500 text-sm">
+          <File className="w-10 h-10 mx-auto mb-3 text-slate-600" />
+          <p>点右上角的 +，添加第一项资产</p>
         </div>
       ) : (
-        <div className="grid grid-cols-2 gap-3">
-          {filtered.map(asset => {
-            const ti = TYPE_INFO[asset.type]
-            const Icon = ti.icon
+        <div className="space-y-3">
+          {assets.map((asset) => {
+            const { icon: Icon, label, subtitle } = typeMeta(asset)
             return (
-              <div key={asset.id}
+              <div
+                key={asset.id}
                 onClick={() => openDetail(asset)}
-                className="glass-card p-4 rounded-3xl border border-slate-800 hover:border-purple-500/30 cursor-pointer active:scale-[0.97] transition-all space-y-3 group relative">
-                <button onClick={e => { e.stopPropagation(); handleDelete(asset.id) }}
-                  className="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-slate-600 hover:text-red-400 transition-all">
-                  <Trash2 size={13} />
-                </button>
-                <div className={`w-9 h-9 rounded-xl bg-${ti.color}-950/60 border border-${ti.color}-800/30 flex items-center justify-center`}>
-                  <Icon className={`w-4.5 h-4.5 text-${ti.color}-400`} size={18} />
+                className="glass-card p-4 rounded-2xl flex items-center space-x-4 shadow-sm border border-slate-800 cursor-pointer hover:border-indigo-500/40 transition-all active:scale-[0.98]"
+              >
+                <div className="w-10 h-10 bg-slate-800 rounded-xl flex items-center justify-center text-slate-300 shrink-0">
+                  <Icon className="w-5 h-5" />
                 </div>
-                <div>
-                  <p className="text-sm font-semibold text-slate-200 line-clamp-1">{asset.title}</p>
-                  <p className="text-[10px] text-slate-500 mt-0.5">{ti.label}</p>
+                <div className="flex-1 min-w-0">
+                  <h4 className="text-sm font-bold text-slate-200 truncate">{asset.title}</h4>
+                  <p className="text-[10px] text-slate-400 font-semibold tracking-wide truncate">
+                    {label} · {subtitle}
+                  </p>
                 </div>
-                {asset.file_url && asset.type === 'image' && (
-                  <img src={asset.file_url} alt={asset.title} className="w-full h-20 object-cover rounded-xl opacity-70" />
-                )}
-                {asset.tags?.length > 0 && (
-                  <div className="flex flex-wrap gap-1">
-                    {asset.tags.slice(0,3).map(t => (
-                      <span key={t} className="text-[9px] px-1.5 py-0.5 bg-slate-800 text-slate-500 rounded-full">{t}</span>
-                    ))}
-                  </div>
-                )}
+                <div className="flex items-center gap-0.5 shrink-0">
+                  {asset.type !== 'text' && asset.file_url && (
+                    <button
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        downloadEncryptedFile(`/api/assets/${asset.id}/file`, asset.file_name).catch((err) => showToast(String(err), 'error'))
+                      }}
+                      className="text-slate-500 hover:text-green-400 transition-all shrink-0 p-1"
+                    >
+                      <Download className="w-4 h-4" />
+                    </button>
+                  )}
+                  <button
+                    onClick={(event) => { event.stopPropagation(); handleDelete(asset.id) }}
+                    className="text-slate-500 hover:text-red-400 transition-all shrink-0 p-1"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
             )
           })}
         </div>
       )}
 
-      {/* FAB */}
-      <button onClick={() => setModal('add')}
-        className="fixed bottom-24 right-5 w-13 h-13 bg-gradient-to-br from-purple-600 to-indigo-600 rounded-full shadow-xl flex items-center justify-center text-white active:scale-90 transition-all glow-purple"
-        style={{ width: 52, height: 52 }}>
-        <Plus size={24} />
-      </button>
-
-      {/* Add Modal */}
-      {modal === 'add' && (
-        <AddAssetModal onClose={closeModal} />
-      )}
-
-      {/* Detail Modal */}
+      {modal === 'add' && <AddAssetModal onClose={closeModal} />}
       {modal?.asset && (
         <AssetDetailModal asset={modal.asset} onClose={closeModal} onDelete={handleDelete} />
       )}
-    </div>
+    </section>
   )
 }
 
@@ -114,45 +164,49 @@ function AddAssetModal({ onClose }) {
 
   const submit = async () => {
     if (!form.title.trim()) { showToast('请填写标题', 'warning'); return }
+    if (form.type !== 'text' && !file) { showToast('请选择文件', 'warning'); return }
     setLoading(true)
     try {
-      const fd = new FormData()
-      fd.append('type', form.type)
-      fd.append('title', form.title)
-      fd.append('content', form.content)
-      fd.append('tags', JSON.stringify(form.tags.split(',').map(t => t.trim()).filter(Boolean)))
-      if (file) fd.append('file', file)
-      await addAsset(fd)
+      await addAsset({
+        type: form.type,
+        title: form.title,
+        content: form.content,
+        tags: form.tags.split(',').map((tag) => tag.trim()).filter(Boolean),
+        file
+      })
       showToast('资产已添加', 'success')
       onClose()
-    } catch (e) { showToast(e, 'error') }
+    } catch (e) { showToast(String(e), 'error') }
     finally { setLoading(false) }
   }
 
   return (
     <Modal onClose={onClose}>
       <div className="space-y-5">
-        <h3 className="text-lg font-bold text-white">添加资产凭证</h3>
+        <h3 className="text-lg font-bold text-white">添加资产</h3>
         {/* Type */}
         <div className="grid grid-cols-3 gap-2">
-          {Object.entries(TYPE_INFO).map(([v, { label, icon: Icon, color }]) => (
-            <button key={v} onClick={() => set('type', v)}
-              className={`p-3 rounded-2xl border text-center transition-all
-                ${form.type === v ? `border-${color}-600 bg-${color}-950/40` : 'border-slate-800 glass-card'}`}>
-              <Icon className={`w-5 h-5 mx-auto mb-1 ${form.type === v ? `text-${color}-400` : 'text-slate-500'}`} size={20} />
-              <p className={`text-[10px] font-semibold ${form.type === v ? `text-${color}-300` : 'text-slate-500'}`}>{label}</p>
-            </button>
-          ))}
+          {Object.entries(TYPE_INFO).map(([v, { label, icon: Icon, color }]) => {
+            const tc = TYPE_CLASSES[color]
+            return (
+              <button key={v} onClick={() => set('type', v)}
+                className={`p-3 rounded-2xl border text-center transition-all
+                  ${form.type === v ? tc.active : 'border-slate-800 glass-card'}`}>
+                <Icon className={`w-5 h-5 mx-auto mb-1 ${form.type === v ? tc.activeIcon : 'text-slate-500'}`} size={20} />
+                <p className={`text-[10px] font-semibold ${form.type === v ? tc.activeText : 'text-slate-500'}`}>{label}</p>
+              </button>
+            )
+          })}
         </div>
         {/* Title */}
         <div>
           <label className="text-xs text-slate-400 font-medium mb-1.5 block">标题</label>
-          <input value={form.title} onChange={e => set('title', e.target.value)} placeholder="请输入"
+          <input value={form.title} onChange={e => set('title', e.target.value)} placeholder="给这项资产起个名字"
             className="w-full bg-slate-800 text-white text-sm rounded-xl px-4 py-3 outline-none focus:ring-1 focus:ring-purple-500" />
         </div>
         {/* Content */}
         {form.type === 'text' && (
-          <textarea value={form.content} onChange={e => set('content', e.target.value)} placeholder="请输入" rows={4}
+          <textarea value={form.content} onChange={e => set('content', e.target.value)} placeholder="写点什么…" rows={4}
             className="w-full bg-slate-800 text-white text-sm rounded-xl px-4 py-3 outline-none focus:ring-1 focus:ring-purple-500 resize-none" />
         )}
         {/* File */}
@@ -167,11 +221,11 @@ function AddAssetModal({ onClose }) {
           </div>
         )}
         {/* Tags */}
-        <input value={form.tags} onChange={e => set('tags', e.target.value)} placeholder="请输入"
+        <input value={form.tags} onChange={e => set('tags', e.target.value)} placeholder="标签（可选），用逗号分隔"
           className="w-full bg-slate-800 text-white text-sm rounded-xl px-4 py-3 outline-none focus:ring-1 focus:ring-purple-500" />
         <button onClick={submit} disabled={loading}
           className="w-full py-3.5 bg-purple-600 hover:bg-purple-500 text-white font-bold rounded-2xl active:scale-95 transition-all disabled:opacity-50">
-          {loading ? '保存中…' : '保存凭证'}
+          {loading ? '保存中…' : '保存'}
         </button>
       </div>
     </Modal>
@@ -179,15 +233,25 @@ function AddAssetModal({ onClose }) {
 }
 
 function AssetDetailModal({ asset, onClose, onDelete }) {
+  const { showToast } = useStore()
   const ti = TYPE_INFO[asset.type]
+  const tc = TYPE_CLASSES[ti.color]
   const Icon = ti.icon
+
+  const handleDownload = async () => {
+    try {
+      await downloadEncryptedFile(`/api/assets/${asset.id}/file`, asset.file_name)
+    } catch (err) {
+      showToast(String(err), 'error')
+    }
+  }
 
   return (
     <Modal onClose={onClose}>
       <div className="space-y-4">
         <div className="flex items-center space-x-3">
-          <div className={`w-10 h-10 rounded-xl bg-${ti.color}-950/60 border border-${ti.color}-800/30 flex items-center justify-center`}>
-            <Icon className={`text-${ti.color}-400`} size={20} />
+          <div className={`w-10 h-10 rounded-xl border flex items-center justify-center ${tc.tile}`}>
+            <Icon className={tc.icon} size={20} />
           </div>
           <div>
             <h2 className="text-base font-bold text-white">{asset.title}</h2>
@@ -205,13 +269,12 @@ function AssetDetailModal({ asset, onClose, onDelete }) {
         {asset.file_url && (
           <div className="bg-slate-800/60 rounded-2xl p-3 border border-slate-700">
             {asset.type === 'image' ? (
-              <img src={asset.file_url} alt={asset.title} className="w-full rounded-xl" />
+              <EncryptedImage asset={asset} className="w-full rounded-xl" />
             ) : (
-              <a href={asset.file_url} target="_blank" rel="noreferrer"
-                className="flex items-center space-x-2 text-sm text-blue-400">
+              <button onClick={handleDownload} className="flex items-center space-x-2 text-sm text-blue-400">
                 <File size={16} />
-                <span>{asset.file_name || '查看文件'}</span>
-              </a>
+                <span>{asset.file_name || '下载文件'}</span>
+              </button>
             )}
           </div>
         )}
@@ -226,7 +289,7 @@ function AssetDetailModal({ asset, onClose, onDelete }) {
 
         <button onClick={() => onDelete(asset.id)}
           className="w-full py-3 bg-red-950/20 border border-red-900/20 text-red-400 font-semibold rounded-2xl active:scale-95 transition-all text-sm">
-          删除此凭证
+          删除
         </button>
       </div>
     </Modal>

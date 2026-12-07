@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react'
 import { useStore } from './store'
 import api from './api/client'
+import { getToken, getKeyBundle } from './lib/crypto'
+import { applyTheme, getThemeSetting, resolveTheme } from './lib/theme'
 import AuthPage from './pages/AuthPage'
 import HomePage from './pages/HomePage'
 import AssetsPage from './pages/AssetsPage'
@@ -8,83 +10,159 @@ import MessagesPage from './pages/MessagesPage'
 import RelativesPage from './pages/RelativesPage'
 import ProfilePage from './pages/ProfilePage'
 import Toast from './components/Toast'
-import { Home, Package, Mic, Users, UserCircle } from 'lucide-react'
+import SettingsModal from './components/SettingsModal'
+import { LayoutGrid, Archive, Mic, Sparkles, User, Sun, Moon, Settings } from 'lucide-react'
 
 const TABS = [
-  { id: 'home',      label: '首页',    Icon: Home,        Page: HomePage },
-  { id: 'assets',    label: '资产库',  Icon: Package,     Page: AssetsPage },
-  { id: 'messages',  label: '留声',    Icon: Mic,         Page: MessagesPage },
-  { id: 'relatives', label: 'AI陪伴',  Icon: Users,       Page: RelativesPage },
-  { id: 'profile',   label: '我的',    Icon: UserCircle,  Page: ProfilePage },
+  { id: 'home', label: '首页', Icon: LayoutGrid, Page: HomePage },
+  { id: 'assets', label: '资产', Icon: Archive, Page: AssetsPage },
+  { id: 'messages', label: '留声', Icon: Mic, Page: MessagesPage },
+  { id: 'relatives', label: '陪伴', Icon: Sparkles, Page: RelativesPage },
+  { id: 'profile', label: '我的', Icon: User, Page: ProfilePage }
 ]
 
 export default function App() {
-  const { token, user, setAuth, fetchAssets, fetchMessages, fetchRelatives } = useStore()
+  const {
+    token,
+    user,
+    setAuth,
+    fetchAssets,
+    fetchMessages,
+    fetchRelatives,
+    clearSession
+  } = useStore()
   const [activeTab, setActiveTab] = useState('home')
-  const [loading, setLoading] = useState(!!localStorage.getItem('tr_token'))
+  const [themeSetting, setThemeSetting] = useState(getThemeSetting)
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [loading, setLoading] = useState(() => !!getToken() && !!getKeyBundle())
 
-  // Auto-restore session
   useEffect(() => {
-    if (!token) { setLoading(false); return }
+    const media = window.matchMedia?.('(prefers-color-scheme: light)')
+    if (!media) return
+    const onChange = () => setThemeSetting(getThemeSetting())
+    media.addEventListener('change', onChange)
+    return () => media.removeEventListener('change', onChange)
+  }, [])
+
+  useEffect(() => {
+    const initialToken = getToken()
+    if (!initialToken || !getKeyBundle()) {
+      if (initialToken) clearSession()
+      setLoading(false)
+      return
+    }
+
     api.get('/auth/me')
-      .then(u => {
-        setAuth(token, u)
+      .then((restoredUser) => {
+        setAuth(initialToken, restoredUser)
         return Promise.all([fetchAssets(), fetchMessages(), fetchRelatives()])
       })
       .catch(() => {
-        localStorage.removeItem('tr_token')
-        useStore.setState({ token: null })
+        clearSession()
       })
       .finally(() => setLoading(false))
   }, [])
 
+  useEffect(() => {
+    const handleExpired = () => clearSession()
+    window.addEventListener('tr:auth-expired', handleExpired)
+    return () => window.removeEventListener('tr:auth-expired', handleExpired)
+  }, [])
+
+  useEffect(() => {
+    const handleSwitchTab = (event) => {
+      if (typeof event.detail === 'string') setActiveTab(event.detail)
+    }
+    window.addEventListener('tr:switch-tab', handleSwitchTab)
+    return () => window.removeEventListener('tr:switch-tab', handleSwitchTab)
+  }, [])
+
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-950">
+      <div className="min-h-screen flex items-center justify-center bg-[#090d16]">
         <div className="text-4xl animate-pulse-slow">🕰️</div>
       </div>
     )
   }
 
-  if (!token || !user) return <><AuthPage /><Toast /></>
+  if (!token || !user) {
+    return (
+      <>
+        <AuthPage />
+        <Toast />
+      </>
+    )
+  }
 
-  const ActivePage = TABS.find(t => t.id === activeTab)?.Page || HomePage
+  const ActivePage = TABS.find((tab) => tab.id === activeTab)?.Page || HomePage
+  const light = resolveTheme(themeSetting) === 'light'
+
+  const toggleTheme = () => {
+    const next = light ? 'dark' : 'light'
+    applyTheme(next)
+    setThemeSetting(next)
+  }
 
   return (
-    <div className="flex flex-col h-screen bg-slate-950 max-w-md mx-auto relative">
-      {/* Header */}
-      <div className="flex-shrink-0 px-5 pt-12 pb-4 border-b border-slate-800/50">
-        <div className="flex items-center justify-between">
+    <div className="app-shell max-w-md mx-auto min-h-screen bg-[#090d16] shadow-2xl relative overflow-x-hidden">
+      <div id="app" className="flex flex-col h-screen">
+        <header id="main-header" className="px-6 pt-8 pb-4 flex justify-between items-center bg-transparent z-10">
+          <div>
+            <h1 className="text-2xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-blue-400 to-indigo-300 tracking-tight">
+              时光留声机
+            </h1>
+            <div className="flex items-center space-x-1 mt-1">
+              <span className="w-2 h-2 bg-emerald-500 rounded-full animate-pulse" />
+              <p className="text-[10px] font-semibold text-slate-400 uppercase tracking-widest">
+                信件与附件在本机加密
+              </p>
+            </div>
+          </div>
           <div className="flex items-center space-x-2">
-            <span className="text-xl">🕰️</span>
-            <h1 className="text-base font-bold text-white tracking-tight">时光留声机</h1>
+            <button
+              onClick={toggleTheme}
+              aria-label="切换浅色/深色模式"
+              title="切换浅色/深色模式"
+              className="w-10 h-10 flex items-center justify-center bg-slate-800/80 rounded-full border border-slate-700/50 shadow-sm hover:bg-slate-700 active:scale-90 transition-all"
+            >
+              {light
+                ? <Moon className="w-5 h-5 text-slate-300" />
+                : <Sun className="w-5 h-5 text-slate-300" />}
+            </button>
+            <button
+              onClick={() => setSettingsOpen(true)}
+              aria-label="设置"
+              title="设置"
+              className="w-10 h-10 flex items-center justify-center bg-slate-800/80 rounded-full border border-slate-700/50 shadow-sm hover:bg-slate-700 active:scale-90 transition-all"
+            >
+              <Settings className="w-5 h-5 text-slate-300" />
+            </button>
           </div>
-          <div className="text-[10px] text-slate-600 font-mono">
-            {user?.name}
+        </header>
+
+        <main className="flex-1 overflow-y-auto px-6 pb-28 no-scrollbar z-10">
+          <div key={activeTab} className="animate-fade">
+            <ActivePage />
           </div>
-        </div>
-      </div>
+        </main>
 
-      {/* Page content */}
-      <div className="flex-1 overflow-y-auto no-scrollbar px-5 py-4">
-        <ActivePage key={activeTab} />
-      </div>
-
-      {/* Bottom Tab Bar */}
-      <div className="flex-shrink-0 border-t border-slate-800/50 pb-safe">
-        <div className="flex">
+        <nav className="fixed bottom-0 left-0 right-0 h-20 app-nav flex justify-around items-center px-4 z-40 max-w-md mx-auto">
           {TABS.map(({ id, label, Icon }) => (
-            <button key={id} onClick={() => setActiveTab(id)}
-              className={`flex-1 flex flex-col items-center py-3 space-y-0.5 transition-all active:scale-90
-                ${activeTab === id ? 'text-purple-400' : 'text-slate-600 hover:text-slate-400'}`}>
-              <Icon size={20} strokeWidth={activeTab === id ? 2.5 : 1.8} />
-              <span className="text-[9px] font-semibold">{label}</span>
+            <button
+              key={id}
+              onClick={() => setActiveTab(id)}
+              className={`nav-item flex-1 flex flex-col items-center transition-all active:scale-90
+                ${activeTab === id ? 'text-slate-500 nav-active' : 'text-slate-400'}`}
+            >
+              <Icon className="w-6 h-6" />
+              <span className="text-[10px] mt-1 font-bold">{label}</span>
             </button>
           ))}
-        </div>
-      </div>
+        </nav>
 
-      <Toast />
+        {settingsOpen && <SettingsModal onClose={() => setSettingsOpen(false)} />}
+        <Toast />
+      </div>
     </div>
   )
 }

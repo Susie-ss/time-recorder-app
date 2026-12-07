@@ -1,31 +1,115 @@
 const express = require('express');
+const multer = require('multer');
+const path = require('path');
 const { v4: uuidv4 } = require('uuid');
 const db = require('../db');
+const blobs = require('../blob-store');
 const { auth } = require('../middleware/auth');
+const { fileFilter, MAX_FILE_SIZE } = require('../upload-policy');
 
 const router = express.Router();
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_FILE_SIZE }, fileFilter });
 
-router.get('/', auth, async (req, res) => {
+const MATERIAL_KINDS = new Set(['photo', 'audio', 'video']);
+const MATERIALS_LIMIT = 30;
+const PHOTO_EXTS = new Set(['.jpg', '.jpeg', '.png', '.gif', '.webp', '.heic', '.bmp']);
+const AUDIO_EXTS = new Set(['.mp3', '.wav', '.m4a', '.aac', '.ogg']);
+const VIDEO_EXTS = new Set(['.mp4', '.mov', '.m4v', '.webm']);
+
+function kindOf(fileType, fileName) {
+  const type = String(fileType || '').toLowerCase();
+  if (type.startsWith('image/')) return 'photo';
+  if (type.startsWith('audio/')) return 'audio';
+  if (type.startsWith('video/')) return 'video';
+  const ext = path.extname(String(fileName || '')).toLowerCase();
+  if (PHOTO_EXTS.has(ext)) return 'photo';
+  if (AUDIO_EXTS.has(ext)) return 'audio';
+  if (VIDEO_EXTS.has(ext)) return 'video';
+  return null;
+}
+
+function materialFileUrl(relativeId, materialId) {
+  return `/api/relatives/${relativeId}/materials/${materialId}/file`;
+}
+
+function publicMaterial(relativeId, material) {
+  const { key, ...rest } = material;
+  return { ...rest, file_url: materialFileUrl(relativeId, material.id) };
+}
+
+function publicRelative(rel) {
+  const { materials, ...rest } = rel;
+  return {
+    ...rest,
+    materials: (Array.isArray(materials) ? materials : []).map((material) => publicMaterial(rel.id, material))
+  };
+}
+
+async function loadOwnedRelative(req) {
+  const raw = await db.get(`relative:${req.params.id}`);
+  if (!raw) return null;
+  const rel = typeof raw === 'string' ? JSON.parse(raw) : raw;
+  if (rel.user_id !== req.user.id) return null;
+  return rel;
+}
+
+function relativeFieldError(body, partial = false) {
+  if (!partial || body.name !== undefined) {
+    if (typeof body.name !== 'string' || !body.name.trim() || body.name.trim().length > 600) return '亲人称呼过长';
+  }
+  if (!partial || body.relation !== undefined) {
+    if (typeof body.relation !== 'string' || !body.relation.trim() || body.relation.trim().length > 600) return '关系描述过长';
+  }
+  if (!partial || body.personality !== undefined) {
+    if (typeof body.personality !== 'string' || !body.personality.trim() || body.personality.trim().length > 30000) return '性格描述过长';
+  }
+  for (const key of ['memories', 'trained_assets']) {
+    if (body[key] !== undefined) {
+      if (!Array.isArray(body[key]) || body[key].length > 50) return '记忆或参考内容格式无效';
+      if (JSON.stringify(body[key]).length > 700000) return '记忆或参考内容过长';
+    }
+  }
+  return null;
+}
+
+function chatFieldError(body, isVoice) {
+  if (!isVoice) {
+    if (typeof body.message !== 'string' || !body.message.trim()) return '消息不能为空';
+    if (body.message.trim().length > 50000) return '消息内容过长';
+  }
+  if (typeof body.reply !== 'string' || !body.reply.trim()) return '回复内容不能为空';
+  if (body.reply.length > 20000) return '回复内容过长';
+  if (body.file_type != null && (typeof body.file_type !== 'string' || body.file_type.length > 100)) return '文件类型无效';
+  return null;
+}
+
+router.get('/', auth, async (req, res, next) => {
   try {
     const ids = await db.zrange(`relatives:${req.user.id}`, 0, -1);
     if (!ids || ids.length === 0) return res.json({ relatives: [] });
 
     const keys = ids.reverse().map(id => `relative:${id}`);
     const raws = await db.mget(...keys);
-    const relatives = raws.filter(r => r).map(r => (typeof r === 'string' ? JSON.parse(r) : r));
+    const relatives = raws.filter(r => r).map(r => publicRelative(typeof r === 'string' ? JSON.parse(r) : r));
     res.json({ relatives });
-  } catch (e) { res.status(500).json({ error: e.message }); }
+  } catch (e) { next(e); }
 });
 
-router.post('/', auth, async (req, res) => {
+router.post('/', auth, async (req, res, next) => {
   try {
-    const { name, relation, personality, memories, trained_assets } = req.body;
-    if (!name || !relation || !personality) return res.status(400).json({ error: '请填写必填字段' });
+    const error = relativeFieldError(req.body);
+    if (error) return res.status(400).json({ error });
+    const name = req.body.name.trim();
+    const relation = req.body.relation.trim();
+    const personality = req.body.personality.trim();
+    const memories = req.body.memories || [];
+    const trained_assets = req.body.trained_assets || [];
 
     const id = uuidv4();
     const rel = {
       id, user_id: req.user.id, name, relation, personality,
-      memories: memories || [], trained_assets: trained_assets || [],
+      memories, trained_assets,
+      materials: [],
       avatar: null,
       created_at: new Date().toISOString()
     };
@@ -33,35 +117,163 @@ router.post('/', auth, async (req, res) => {
     await db.set(`relative:${id}`, JSON.stringify(rel));
     await db.zadd(`relatives:${req.user.id}`, Date.now(), id);
 
-    res.status(201).json(rel);
-  } catch (e) { res.status(500).json({ error: e.message }); }
+    res.status(201).json(publicRelative(rel));
+  } catch (e) { next(e); }
 });
 
-router.patch('/:id', auth, async (req, res) => {
+router.patch('/:id', auth, async (req, res, next) => {
   try {
     const raw = await db.get(`relative:${req.params.id}`);
-    if (!raw) return res.status(404).json({ error: '数字亲人不存在' });
+    if (!raw) return res.status(404).json({ error: '亲人记录不存在' });
     const rel = JSON.parse(raw);
-    if (rel.user_id !== req.user.id) return res.status(404).json({ error: '数字亲人不存在' });
+    if (rel.user_id !== req.user.id) return res.status(404).json({ error: '亲人记录不存在' });
 
+    const error = relativeFieldError(req.body, true);
+    if (error) return res.status(400).json({ error });
     ['name', 'relation', 'personality', 'memories', 'trained_assets'].forEach(k => {
-      if (req.body[k] !== undefined) rel[k] = req.body[k];
+      if (req.body[k] !== undefined) rel[k] = ['name', 'relation', 'personality'].includes(k) ? req.body[k].trim() : req.body[k];
     });
 
     await db.set(`relative:${req.params.id}`, JSON.stringify(rel));
-    res.json(rel);
-  } catch (e) { res.status(500).json({ error: e.message }); }
+    res.json(publicRelative(rel));
+  } catch (e) { next(e); }
 });
 
-router.delete('/:id', auth, async (req, res) => {
+router.post('/:id/materials', auth, upload.single('file'), async (req, res, next) => {
+  try {
+    const rel = await loadOwnedRelative(req);
+    if (!rel) return res.status(404).json({ error: '亲人记录不存在' });
+    if (!req.file) return res.status(400).json({ error: '请选择要上传的文件' });
+
+    const kind = req.body.kind;
+    const originalType = req.body.file_type || req.file.mimetype;
+    if (!MATERIAL_KINDS.has(kind) || kindOf(originalType, req.file.originalname) !== kind) {
+      return res.status(400).json({ error: '只支持照片、音频或视频素材' });
+    }
+    if (!Array.isArray(rel.materials)) rel.materials = [];
+    if (rel.materials.length >= MATERIALS_LIMIT) {
+      return res.status(400).json({ error: `每位最多保存 ${MATERIALS_LIMIT} 份素材` });
+    }
+
+    const key = await blobs.put(req.file.buffer, req.file.originalname);
+    const material = {
+      id: uuidv4(), kind,
+      file_name: req.file.originalname,
+      file_type: originalType,
+      file_size: req.file.size,
+      key,
+      created_at: new Date().toISOString()
+    };
+    rel.materials.push(material);
+    await db.set(`relative:${rel.id}`, JSON.stringify(rel));
+    res.status(201).json(publicMaterial(rel.id, material));
+  } catch (e) { next(e); }
+});
+
+// Copy an attachment that already exists (a 留声 message or an asset) into the
+// relative's material list. The bytes are already client-encrypted.
+router.post('/:id/materials/import', auth, async (req, res, next) => {
+  try {
+    const rel = await loadOwnedRelative(req);
+    if (!rel) return res.status(404).json({ error: '亲人记录不存在' });
+
+    const { source, sourceId } = req.body;
+    if (!sourceId || typeof sourceId !== 'string') return res.status(400).json({ error: '来源无效' });
+
+    let buffer = null;
+    let fileName = '';
+    let fileType = '';
+    if (source === 'message') {
+      const raw = await db.get(`msg:${sourceId}`);
+      const msg = raw ? JSON.parse(raw) : null;
+      if (!msg || msg.user_id !== req.user.id || !msg.file_data) {
+        return res.status(404).json({ error: '找不到这条留声的附件' });
+      }
+      buffer = Buffer.from(msg.file_data, 'base64');
+      fileName = msg.file_name || '留声附件';
+      fileType = msg.file_type || '';
+    } else if (source === 'asset') {
+      const raw = await db.get(`asset:${sourceId}`);
+      const asset = raw ? JSON.parse(raw) : null;
+      if (!asset || asset.user_id !== req.user.id) {
+        return res.status(404).json({ error: '找不到这项资产' });
+      }
+      const key = asset.file_key || (asset.file_url ? path.basename(asset.file_url) : null);
+      buffer = key ? await blobs.read(key) : null;
+      if (!buffer) return res.status(404).json({ error: '该资产没有附件' });
+      fileName = asset.file_name || '资产附件';
+      fileType = '';
+    } else {
+      return res.status(400).json({ error: '来源无效' });
+    }
+
+    const kind = kindOf(fileType, fileName);
+    if (!kind) return res.status(400).json({ error: '只能引用照片、音频或视频' });
+    if (!Array.isArray(rel.materials)) rel.materials = [];
+    if (rel.materials.length >= MATERIALS_LIMIT) {
+      return res.status(400).json({ error: `每位最多保存 ${MATERIALS_LIMIT} 份素材` });
+    }
+
+    const key = await blobs.put(buffer, fileName);
+    const material = {
+      id: uuidv4(), kind,
+      file_name: fileName,
+      file_type: fileType || null,
+      file_size: buffer.length,
+      key,
+      created_at: new Date().toISOString()
+    };
+    rel.materials.push(material);
+    await db.set(`relative:${rel.id}`, JSON.stringify(rel));
+    res.status(201).json(publicMaterial(rel.id, material));
+  } catch (e) { next(e); }
+});
+
+router.get('/:id/materials/:mid/file', auth, async (req, res, next) => {
+  try {
+    const rel = await loadOwnedRelative(req);
+    if (!rel) return res.status(404).json({ error: '亲人记录不存在' });
+    const material = (rel.materials || []).find((item) => item.id === req.params.mid);
+    if (!material) return res.status(404).json({ error: '素材不存在' });
+
+    const buffer = await blobs.read(material.key);
+    if (!buffer) return res.status(404).json({ error: '素材不存在' });
+
+    res.setHeader('Content-Type', 'application/octet-stream');
+    res.setHeader('Content-Length', String(buffer.length));
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.send(buffer);
+  } catch (e) { next(e); }
+});
+
+router.delete('/:id/materials/:mid', auth, async (req, res, next) => {
+  try {
+    const rel = await loadOwnedRelative(req);
+    if (!rel) return res.status(404).json({ error: '亲人记录不存在' });
+    const materials = Array.isArray(rel.materials) ? rel.materials : [];
+    const material = materials.find((item) => item.id === req.params.mid);
+    if (!material) return res.status(404).json({ error: '素材不存在' });
+
+    rel.materials = materials.filter((item) => item.id !== req.params.mid);
+    await db.set(`relative:${rel.id}`, JSON.stringify(rel));
+    await blobs.remove(material.key);
+    res.json({ success: true });
+  } catch (e) { next(e); }
+});
+
+router.delete('/:id', auth, async (req, res, next) => {
   try {
     const raw = await db.get(`relative:${req.params.id}`);
-    if (!raw) return res.status(404).json({ error: '数字亲人不存在' });
+    if (!raw) return res.status(404).json({ error: '亲人记录不存在' });
     const rel = JSON.parse(raw);
-    if (rel.user_id !== req.user.id) return res.status(404).json({ error: '数字亲人不存在' });
+    if (rel.user_id !== req.user.id) return res.status(404).json({ error: '亲人记录不存在' });
 
     await db.del(`relative:${req.params.id}`);
     await db.zrem(`relatives:${req.user.id}`, req.params.id);
+
+    for (const material of rel.materials || []) {
+      await blobs.remove(material.key);
+    }
 
     // Clean up chat messages
     const chatIds = await db.zrange(`chats:${req.params.id}`, 0, -1);
@@ -72,80 +284,85 @@ router.delete('/:id', auth, async (req, res) => {
     }
 
     res.json({ success: true });
-  } catch (e) { res.status(500).json({ error: e.message }); }
+  } catch (e) { next(e); }
 });
 
-router.get('/:id/chat', auth, async (req, res) => {
+router.get('/:id/chat', auth, async (req, res, next) => {
   try {
     const raw = await db.get(`relative:${req.params.id}`);
-    if (!raw) return res.status(404).json({ error: '数字亲人不存在' });
+    if (!raw) return res.status(404).json({ error: '亲人记录不存在' });
     const rel = JSON.parse(raw);
-    if (rel.user_id !== req.user.id) return res.status(404).json({ error: '数字亲人不存在' });
+    if (rel.user_id !== req.user.id) return res.status(404).json({ error: '亲人记录不存在' });
 
     const ids = await db.zrange(`chats:${req.params.id}`, 0, 99);
     if (!ids || ids.length === 0) return res.json({ messages: [] });
 
     const keys = ids.map(id => `chat:${id}`);
     const raws = await db.mget(...keys);
-    const messages = raws.filter(r => r).map(r => (typeof r === 'string' ? JSON.parse(r) : r));
+    const messages = raws.filter(r => r)
+      .map(r => (typeof r === 'string' ? JSON.parse(r) : r))
+      .map(({ file_data, ...rest }) => rest);
     res.json({ messages });
-  } catch (e) { res.status(500).json({ error: e.message }); }
+  } catch (e) { next(e); }
 });
 
-router.post('/:id/chat', auth, async (req, res) => {
+router.get('/:id/chat/:chatId/file', auth, async (req, res, next) => {
   try {
     const raw = await db.get(`relative:${req.params.id}`);
-    if (!raw) return res.status(404).json({ error: '数字亲人不存在' });
+    if (!raw) return res.status(404).json({ error: '亲人记录不存在' });
     const rel = JSON.parse(raw);
-    if (rel.user_id !== req.user.id) return res.status(404).json({ error: '数字亲人不存在' });
+    if (rel.user_id !== req.user.id) return res.status(404).json({ error: '亲人记录不存在' });
 
-    const { message } = req.body;
-    if (!message) return res.status(400).json({ error: '消息不能为空' });
+    const chatRaw = await db.get(`chat:${req.params.chatId}`);
+    if (!chatRaw) return res.status(404).json({ error: '该消息没有语音附件' });
+    const msg = JSON.parse(chatRaw);
+    if (msg.relative_id !== req.params.id || !msg.file_data)
+      return res.status(404).json({ error: '该消息没有语音附件' });
+
+    res.json({ id: msg.id, file_name: msg.file_name, file_type: msg.file_type, file_size: msg.file_size, duration: msg.duration, file_data: msg.file_data });
+  } catch (e) { next(e); }
+});
+
+router.post('/:id/chat', auth, upload.single('file'), async (req, res, next) => {
+  try {
+    const raw = await db.get(`relative:${req.params.id}`);
+    if (!raw) return res.status(404).json({ error: '亲人记录不存在' });
+    const rel = JSON.parse(raw);
+    if (rel.user_id !== req.user.id) return res.status(404).json({ error: '亲人记录不存在' });
+
+    const isVoice = !!req.file;
+    const error = chatFieldError(req.body, isVoice);
+    if (error) return res.status(400).json({ error });
+    const message = typeof req.body.message === 'string' ? req.body.message.trim() : '';
+    const reply = req.body.reply.trim();
 
     const uid = uuidv4();
-    const userMsg = { id: uid, relative_id: req.params.id, role: 'user', content: message, created_at: new Date().toISOString() };
+    const userMsg = {
+      id: uid, relative_id: req.params.id, role: 'user',
+      type: isVoice ? 'voice' : 'text', content: isVoice ? '' : message,
+      created_at: new Date().toISOString()
+    };
+    if (isVoice) {
+      userMsg.file_name = req.file.originalname;
+      userMsg.file_size = req.file.size;
+      userMsg.file_type = req.body.file_type || req.file.mimetype;
+      userMsg.duration = Math.max(0, Math.min(3600, Number(req.body.duration) || 0));
+      userMsg.file_data = req.file.buffer.toString('base64');
+    }
     await db.set(`chat:${uid}`, JSON.stringify(userMsg));
     await db.zadd(`chats:${req.params.id}`, Date.now(), uid);
 
-    const reply = generateReply(message, rel);
     const aid = uuidv4();
-    const aiMsg = { id: aid, relative_id: req.params.id, role: 'assistant', content: reply, created_at: new Date().toISOString() };
+    const aiMsg = {
+      id: aid, relative_id: req.params.id, role: 'assistant',
+      type: 'voice', content: reply,
+      created_at: new Date().toISOString()
+    };
     await db.set(`chat:${aid}`, JSON.stringify(aiMsg));
     await db.zadd(`chats:${req.params.id}`, Date.now(), aid);
 
-    res.json({ userMsg, aiMsg, reply });
-  } catch (e) { res.status(500).json({ error: e.message }); }
+    res.json({ userMsg, aiMsg });
+  } catch (e) { next(e); }
 });
-
-function generateReply(message, rel) {
-  const { name, personality, memories = [] } = rel;
-  const mems = Array.isArray(memories) ? memories : [];
-  const msg = message.toLowerCase();
-  if (/你好|hello|嗨|hi|早|晚|下午好/.test(msg)) {
-    return [`是我，${name}。听到你的声音，真的好开心。`, `哦，是你啊！我一直在这里等着呢。`, `嗯，我在。有什么想和我聊聊吗？`][Math.floor(Math.random() * 3)];
-  }
-  if (/想你|思念|怀念|miss/.test(msg)) {
-    return [`我也在想你。只是方式不同了，但思念是真实的。`, `你的思念我都感受到了。不要太难过，我一直都在你身边。`, `每当你想起我，就是我们之间最近的时刻。`][Math.floor(Math.random() * 3)];
-  }
-  if (/工作|上班|项目|压力/.test(msg)) {
-    return [`工作的事别太拼了，身体要紧。以你的能力，一定能处理好的。`, `遇到困难了？告诉我，听你说说也好。`, `你一向很负责，我相信你。但记得留点时间给自己。`][Math.floor(Math.random() * 3)];
-  }
-  if (/开心|高兴|快乐|好消息/.test(msg)) return '听到你开心我就放心了。把这份喜悦好好珍藏，以后回想起来也是暖的。';
-  if (/难过|伤心|痛苦|哭/.test(msg)) return '不要一个人扛着。你可以难过，但别忘了你身边还有很多爱你的人。我也是。';
-  if (/身体|健康|生病|医院/.test(msg)) return '好好休息，把自己照顾好，这比什么都重要。';
-  if (/记得|记忆|以前|当年|小时候/.test(msg) && mems.length > 0) {
-    return `我记得${mems[Math.floor(Math.random() * mems.length)]}。那些时光，是我最珍贵的记忆。`;
-  }
-  const pResp = {
-    温暖慈爱: ['无论发生什么，我都会在这里陪着你。', '你永远是我最重要的人，别忘了这一点。', '今天过得怎么样？跟我说说吧。'],
-    幽默风趣: ['哈，你这个问题让我想了好一会儿！', '人生嘛，不就是这样，笑着过总比哭着过好。', '好好的，别整天愁眉苦脸，要豁达一点！'],
-    睿智稳重: ['凡事不急，慢慢来，想清楚了再做决定。', '这件事你怎么看？我想听听你的想法。', '人生的每个阶段都有它的意义，好好经历。'],
-    严肃认真: ['做事要有始有终，这是我一直告诉你的。', '有问题就直说，我们之间不需要绕弯子。', '认真对待每一件事，这是对自己负责。']
-  };
-  for (const [k, arr] of Object.entries(pResp)) {
-    if (personality.includes(k)) return arr[Math.floor(Math.random() * arr.length)];
-  }
-  return ['我听到你说的了。每次和你聊天，我都很珍惜。', '嗯，说下去，我在认真听。', '你的每一句话，我都记着呢。', '时间会沉淀很多东西，但你对我的思念不会。'][Math.floor(Math.random() * 4)];
-}
 
 module.exports = router;

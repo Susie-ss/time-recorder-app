@@ -3,18 +3,37 @@ const bcrypt = require('bcryptjs');
 const { v4: uuidv4 } = require('uuid');
 const db = require('../db');
 const { signToken, auth } = require('../middleware/auth');
+const {
+  DEMO_USERS_KEY,
+  pruneExpiredDemoUsers,
+  removeDemoUser
+} = require('../maintenance');
 
 const router = express.Router();
 
+const DEMO_EMAIL_DOMAIN = 'demo.timerecorder.local';
+const DEMO_NAME = '演示用户';
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 const normEmail = (e) => (e || '').toLowerCase().trim();
+const validEmail = (email) => email.length <= 254 && EMAIL_RE.test(email);
+const validPassword = (password) => typeof password === 'string' && password.length >= 6 && password.length <= 128;
+const validPasswordInput = (password) => typeof password === 'string' && password.length >= 1 && password.length <= 128;
+const validName = (name) => typeof name === 'string' && name.trim().length > 0 && name.trim().length <= 50;
+const toSafeUser = (user) => {
+  const { password, ...safe } = user;
+  return safe;
+};
 
-router.post('/register', async (req, res) => {
+router.post('/register', async (req, res, next) => {
   try {
-    const { name, password } = req.body;
+    const name = typeof req.body.name === 'string' ? req.body.name.trim() : '';
     const email = normEmail(req.body.email);
-    if (!name || !email || !password) return res.status(400).json({ error: '请填写完整信息' });
+    const password = req.body.password;
+    if (!validName(name) || !validEmail(email) || !validPassword(password)) {
+      return res.status(400).json({ error: '请填写有效的姓名、邮箱和至少 6 位密码' });
+    }
 
-    // Check email uniqueness via email index
     const existingId = await db.get(`user:email:${email}`);
     if (existingId) return res.status(409).json({ error: '该邮箱已注册' });
 
@@ -23,24 +42,23 @@ router.post('/register', async (req, res) => {
     const user = {
       id, name, email, password: hash,
       avatar: null, heartbeat_interval: 30, last_heartbeat: null,
-      created_at: new Date().toISOString()
+      token_version: 0, created_at: new Date().toISOString()
     };
 
     await db.set(`user:${id}`, JSON.stringify(user));
     await db.set(`user:email:${email}`, id);
-
-    const { password: _, ...safeUser } = user;
-    res.json({ token: signToken({ id, email }), user: safeUser });
-  } catch (e) { res.status(500).json({ error: e.message }); }
+    res.json({ token: signToken({ id, email, tv: 0 }), user: toSafeUser(user) });
+  } catch (e) { next(e); }
 });
 
-router.post('/login', async (req, res) => {
+router.post('/login', async (req, res, next) => {
   try {
-    const { password } = req.body;
     const email = normEmail(req.body.email);
-    if (!email || !password) return res.status(400).json({ error: '请填写完整信息' });
+    const password = req.body.password;
+    if (!validEmail(email) || !validPasswordInput(password)) {
+      return res.status(401).json({ error: '邮箱或密码错误' });
+    }
 
-    // Find user by email index
     const uid = await db.get(`user:email:${email}`);
     if (!uid) return res.status(401).json({ error: '邮箱或密码错误' });
 
@@ -48,37 +66,88 @@ router.post('/login', async (req, res) => {
     if (!raw) return res.status(401).json({ error: '邮箱或密码错误' });
 
     const user = JSON.parse(raw);
-    if (!bcrypt.compareSync(password, user.password))
+    if (!bcrypt.compareSync(password, user.password)) {
       return res.status(401).json({ error: '邮箱或密码错误' });
+    }
 
-    const { password: _, ...safeUser } = user;
-    res.json({ token: signToken({ id: user.id, email: user.email }), user: safeUser });
-  } catch (e) { res.status(500).json({ error: e.message }); }
+    res.json({ token: signToken({ id: user.id, email: user.email, tv: user.token_version || 0 }), user: toSafeUser(user) });
+  } catch (e) { next(e); }
 });
 
-router.get('/me', auth, async (req, res) => {
+router.get('/me', auth, async (req, res, next) => {
   try {
     const raw = await db.get(`user:${req.user.id}`);
     if (!raw) return res.status(404).json({ error: '用户不存在' });
-    const { password: _, ...user } = JSON.parse(raw);
-    res.json(user);
-  } catch (e) { res.status(500).json({ error: e.message }); }
+    res.json(toSafeUser(JSON.parse(raw)));
+  } catch (e) { next(e); }
 });
 
-router.patch('/profile', auth, async (req, res) => {
+router.patch('/profile', auth, async (req, res, next) => {
   try {
     const raw = await db.get(`user:${req.user.id}`);
     if (!raw) return res.status(404).json({ error: '用户不存在' });
     const user = JSON.parse(raw);
 
-    const { name, heartbeat_interval } = req.body;
-    if (name) user.name = name;
-    if (heartbeat_interval) user.heartbeat_interval = Number(heartbeat_interval);
+    if (req.body.name !== undefined) {
+      if (!validName(req.body.name)) return res.status(400).json({ error: '昵称需在 1-50 个字以内' });
+      user.name = req.body.name.trim();
+    }
+    if (req.body.avatar !== undefined) {
+      const avatar = req.body.avatar;
+      if (avatar !== null && (typeof avatar !== 'string' || avatar.length > 400000)) {
+        return res.status(400).json({ error: '头像数据无效' });
+      }
+      user.avatar = avatar;
+    }
+    if (req.body.heartbeat_interval !== undefined) {
+      const interval = Number(req.body.heartbeat_interval);
+      if (!Number.isFinite(interval) || interval < 1 || interval > 365) {
+        return res.status(400).json({ error: '报平安周期需在 1-365 天之间' });
+      }
+      user.heartbeat_interval = Math.round(interval);
+    }
 
     await db.set(`user:${req.user.id}`, JSON.stringify(user));
-    const { password: _, ...safeUser } = user;
-    res.json(safeUser);
-  } catch (e) { res.status(500).json({ error: e.message }); }
+    res.json(toSafeUser(user));
+  } catch (e) { next(e); }
+});
+
+// Each demo login creates an isolated ephemeral account so concurrent visitors
+// never share data. Logging out deletes the account and its data immediately.
+router.post('/demo/login', async (req, res, next) => {
+  try {
+    const password = req.body.password;
+    if (!validPassword(password)) {
+      return res.status(400).json({ error: '演示会话密码无效' });
+    }
+
+    await pruneExpiredDemoUsers();
+
+    const id = uuidv4();
+    const email = `demo-${uuidv4()}@${DEMO_EMAIL_DOMAIN}`;
+    const user = {
+      id, name: DEMO_NAME, email, password: bcrypt.hashSync(password, 10),
+      avatar: null, heartbeat_interval: 30, last_heartbeat: null,
+      token_version: 0, created_at: new Date().toISOString(), is_demo: true
+    };
+    await db.set(`user:${id}`, JSON.stringify(user));
+    await db.set(`user:email:${email}`, id);
+    await db.sadd(DEMO_USERS_KEY, id);
+
+    res.json({ token: signToken({ id, email, tv: 0, demo: true }), user: toSafeUser(user) });
+  } catch (e) { next(e); }
+});
+
+router.post('/demo/logout', auth, async (req, res, next) => {
+  try {
+    const raw = await db.get(`user:${req.user.id}`);
+    const user = raw ? JSON.parse(raw) : null;
+    if (!user || !user.is_demo) {
+      return res.status(403).json({ error: '仅演示账号支持此操作' });
+    }
+    await removeDemoUser(user.id, user.email);
+    res.json({ success: true });
+  } catch (e) { next(e); }
 });
 
 module.exports = router;

@@ -8,3 +8,5 @@ dist/
 *.log
 android/
 .capacitor/
+apps/web/dist-react/
+data/*-backup

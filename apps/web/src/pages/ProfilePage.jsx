@@ -1,130 +1,205 @@
-import React, { useState, useEffect } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { useStore } from '../store'
 import api from '../api/client'
-import { User, Settings, LogOut, Bell } from 'lucide-react'
+import { encryptContent, decryptContent } from '../lib/crypto'
+import { LogOut, Pencil, Check, X, Camera } from 'lucide-react'
+
+function compressImage(file, maxSize = 256, quality = 0.82) {
+  return new Promise((resolve, reject) => {
+    const img = new Image()
+    const url = URL.createObjectURL(file)
+    img.onload = () => {
+      const scale = Math.min(1, maxSize / Math.max(img.width, img.height))
+      const canvas = document.createElement('canvas')
+      canvas.width = Math.round(img.width * scale)
+      canvas.height = Math.round(img.height * scale)
+      canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height)
+      URL.revokeObjectURL(url)
+      resolve(canvas.toDataURL('image/jpeg', quality))
+    }
+    img.onerror = () => {
+      URL.revokeObjectURL(url)
+      reject(new Error('图片读取失败'))
+    }
+    img.src = url
+  })
+}
 
 export default function ProfilePage() {
   const { user, assets, messages, relatives, logout, showToast, updateUser } = useStore()
   const [editing, setEditing] = useState(false)
-  const [form, setForm] = useState({ name: user?.name || '', heartbeat_interval: user?.heartbeat_interval || 30 })
-  const [loading, setLoading] = useState(false)
+  const [name, setName] = useState(user?.name || '')
+  const [saving, setSaving] = useState(false)
+  const [avatarUrl, setAvatarUrl] = useState('')
+  const [avatarSaving, setAvatarSaving] = useState(false)
+  const fileRef = useRef()
 
-  // Sync form when user changes externally
   useEffect(() => {
-    if (!editing) {
-      setForm({ name: user?.name || '', heartbeat_interval: user?.heartbeat_interval || 30 })
+    if (!user?.avatar) {
+      setAvatarUrl('')
+      return
     }
-  }, [user?.name, user?.heartbeat_interval, editing])
-
-  const save = async () => {
-    setLoading(true)
     try {
-      const data = await api.patch('/auth/profile', form)
-      updateUser(data.user || { ...user, ...form })
-      showToast('个人信息已更新', 'success')
-      setEditing(false)
-    } catch (e) { showToast(e, 'error') }
-    finally { setLoading(false) }
+      setAvatarUrl(decryptContent(user.avatar))
+    } catch {
+      setAvatarUrl('')
+    }
+  }, [user?.avatar])
+
+  const startEdit = () => {
+    setName(user?.name || '')
+    setEditing(true)
   }
 
-  const INTERVALS = [
-    { v: 7,  l: '每 7 天' },
-    { v: 14, l: '每 14 天' },
-    { v: 30, l: '每 30 天' },
-    { v: 60, l: '每 60 天' },
-    { v: 90, l: '每 90 天' },
-  ]
+  const saveName = async () => {
+    if (!name.trim()) {
+      showToast('昵称不能为空', 'warning')
+      return
+    }
+    setSaving(true)
+    try {
+      const data = await api.patch('/auth/profile', {
+        name: name.trim(),
+        heartbeat_interval: Number(user?.heartbeat_interval) || 30
+      })
+      updateUser(data.user || data)
+      showToast('昵称已更新', 'success')
+      setEditing(false)
+    } catch (err) {
+      showToast('保存失败：' + err, 'error')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const pickAvatar = () => fileRef.current?.click()
+
+  const handleAvatarFile = async (event) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    if (!file.type.startsWith('image/')) {
+      showToast('请选择图片文件', 'warning')
+      return
+    }
+    if (file.size > 8 * 1024 * 1024) {
+      showToast('图片不要超过 8MB', 'warning')
+      return
+    }
+    setAvatarSaving(true)
+    try {
+      const dataUrl = await compressImage(file)
+      const data = await api.patch('/auth/profile', {
+        name: user?.name,
+        heartbeat_interval: Number(user?.heartbeat_interval) || 30,
+        avatar: encryptContent(dataUrl)
+      })
+      updateUser(data.user || data)
+      setAvatarUrl(dataUrl)
+      showToast('头像已更新', 'success')
+    } catch (err) {
+      showToast('头像更新失败：' + err, 'error')
+    } finally {
+      setAvatarSaving(false)
+    }
+  }
+
+  const initial = (user?.name || user?.email || 'U').charAt(0).toUpperCase()
+  const interval = Number(user?.heartbeat_interval) || 30
 
   return (
-    <div className="space-y-5">
-      {/* Avatar + Name */}
-      <div className="glass-card rounded-3xl p-5 border border-slate-800">
-        <div className="flex items-center space-x-4">
-          <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-purple-700/40 to-indigo-800/40 border border-purple-800/20 flex items-center justify-center">
-            <User className="w-8 h-8 text-purple-400" />
+    <section className="py-4 space-y-6">
+      <h2 className="text-2xl font-bold text-slate-100">我的</h2>
+
+      <div className="glass-card p-6 rounded-[32px] flex items-center space-x-4 border border-slate-800 shadow-sm">
+        <div className="relative shrink-0">
+          <div className="w-16 h-16 bg-gradient-to-tr from-blue-600 to-indigo-600 rounded-2xl flex items-center justify-center text-white text-2xl font-bold overflow-hidden">
+            {avatarUrl
+              ? <img src={avatarUrl} alt="" className="w-full h-full object-cover" />
+              : initial}
           </div>
-          <div className="flex-1">
-            {editing ? (
-              <input value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
-                className="bg-slate-800 text-white text-base font-bold rounded-xl px-3 py-2 outline-none focus:ring-1 focus:ring-purple-500 w-full" />
-            ) : (
-              <h2 className="text-base font-bold text-white">{user?.name}</h2>
-            )}
-            <p className="text-xs text-slate-500 mt-0.5">{user?.email}</p>
-          </div>
-          <button onClick={() => setEditing(e => !e)}
-            className="w-9 h-9 glass-card border border-slate-700 rounded-xl flex items-center justify-center text-slate-400 active:scale-90 transition-all">
-            <Settings size={16} />
+          <button
+            onClick={pickAvatar}
+            disabled={avatarSaving}
+            aria-label="更换头像"
+            title="更换头像"
+            className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-slate-700 border border-slate-600 text-slate-200 flex items-center justify-center active:scale-90 transition-all disabled:opacity-50"
+          >
+            {avatarSaving ? <span className="text-[8px]">…</span> : <Camera className="w-3 h-3" />}
           </button>
+          <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={handleAvatarFile} />
+        </div>
+        <div className="min-w-0 flex-1">
+          {editing ? (
+            <div className="flex items-center space-x-2">
+              <input
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                className="min-w-0 flex-1 p-2 bg-slate-800 border-none rounded-xl text-sm text-white outline-none focus:ring-1 focus:ring-blue-500"
+              />
+              <button onClick={saveName} disabled={saving} className="p-1.5 text-emerald-400">
+                <Check className="w-4 h-4" />
+              </button>
+              <button onClick={() => setEditing(false)} className="p-1.5 text-slate-400">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center space-x-2">
+              <h3 className="text-lg font-bold text-slate-200 truncate">{user?.name}</h3>
+              <button onClick={startEdit} className="text-slate-500 hover:text-slate-300 p-1" aria-label="编辑昵称">
+                <Pencil className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+          <p className="text-xs text-slate-400 truncate mt-0.5">账号: {user?.email}</p>
         </div>
       </div>
 
-      {/* Stats */}
-      <div className="grid grid-cols-3 gap-3">
-        {[
-          { label: '资产凭证', count: assets.length, emoji: '📦' },
-          { label: '留声舱', count: messages.length, emoji: '💌' },
-          { label: 'AI 亲人', count: relatives.length, emoji: '👤' },
-        ].map(({ label, count, emoji }) => (
-          <div key={label} className="glass-card rounded-2xl p-3 border border-slate-800 text-center space-y-1">
-            <span className="text-xl">{emoji}</span>
-            <p className="text-xl font-bold text-white">{count}</p>
-            <p className="text-[10px] text-slate-500">{label}</p>
-          </div>
-        ))}
-      </div>
-
-      {/* Heartbeat setting */}
-      <div className="glass-card rounded-3xl p-5 border border-slate-800 space-y-3">
-        <div className="flex items-center space-x-2">
-          <Bell className="w-4 h-4 text-amber-400" />
-          <h3 className="text-sm font-bold text-slate-200">心跳周期设置</h3>
+      <div className="space-y-3">
+        <div className="glass-card p-4 rounded-2xl flex justify-between items-center border border-slate-800 shadow-sm">
+          <span className="text-sm text-slate-400">报平安周期</span>
+          <span className="text-sm font-medium text-blue-400">每 {interval} 天</span>
         </div>
-        <p className="text-xs text-slate-500">超过设定天数未确认，将通知紧急联系人</p>
-        <div className="grid grid-cols-5 gap-2">
-          {INTERVALS.map(({ v, l }) => (
-            <button key={v} onClick={() => editing && setForm(f => ({ ...f, heartbeat_interval: v }))}
-              className={`py-2 rounded-xl text-[10px] font-semibold border transition-all
-                ${form.heartbeat_interval === v
-                  ? 'bg-amber-700/40 border-amber-600 text-amber-300'
-                  : 'glass-card border-slate-800 text-slate-500'
-                } ${!editing ? 'opacity-60 cursor-default' : ''}`}>
-              {l}
-            </button>
-          ))}
+        <div className="glass-card p-4 rounded-2xl flex justify-between items-center border border-slate-800 shadow-sm">
+          <span className="text-sm text-slate-400">资产库条目</span>
+          <span className="text-sm font-medium text-slate-200">{assets.length} 项</span>
+        </div>
+        <div className="glass-card p-4 rounded-2xl flex justify-between items-center border border-slate-800 shadow-sm">
+          <span className="text-sm text-slate-400">留声舱数量</span>
+          <span className="text-sm font-medium text-slate-200">{messages.length} 封</span>
+        </div>
+        <div className="glass-card p-4 rounded-2xl flex justify-between items-center border border-slate-800 shadow-sm">
+          <span className="text-sm text-slate-400">陪伴</span>
+          <span className="text-sm font-medium text-slate-200">{relatives.length} 位</span>
+        </div>
+        <div className="glass-card p-4 rounded-2xl flex justify-between items-center border border-slate-800 shadow-sm">
+          <span className="text-sm text-slate-400">加入时间</span>
+          <span className="text-sm font-medium text-slate-200">
+            {user?.created_at ? new Date(user.created_at).toLocaleDateString('zh-CN') : '-'}
+          </span>
+        </div>
+        <div className="glass-card p-4 rounded-2xl flex justify-between items-center border border-slate-800 shadow-sm">
+          <span className="text-sm text-slate-400">上次报平安</span>
+          <span className="text-sm font-medium text-slate-200">
+            {user?.last_heartbeat ? new Date(user.last_heartbeat).toLocaleString('zh-CN') : '未确认'}
+          </span>
         </div>
       </div>
 
-      {editing && (
-        <div className="flex space-x-3">
-          <button onClick={save} disabled={loading}
-            className="flex-1 py-3.5 bg-purple-600 text-white font-bold rounded-2xl active:scale-95 transition-all disabled:opacity-50 text-sm">
-            {loading ? '保存中…' : '保存'}
-          </button>
-          <button onClick={() => setEditing(false)}
-            className="py-3.5 px-5 glass-card border border-slate-700 text-slate-300 font-bold rounded-2xl active:scale-95 transition-all text-sm">
-            取消
-          </button>
-        </div>
-      )}
-
-      {/* Account info */}
-      <div className="glass-card rounded-3xl p-4 border border-slate-800 space-y-2">
-        <p className="text-[10px] text-slate-500 uppercase tracking-widest">账号信息</p>
-        <div className="flex justify-between text-xs">
-          <span className="text-slate-400">注册时间</span>
-          <span className="text-slate-300">{user?.created_at ? new Date(user.created_at).toLocaleDateString('zh-CN') : '-'}</span>
-        </div>
-        <div className="flex justify-between text-xs">
-          <span className="text-slate-400">上次心跳</span>
-          <span className="text-slate-300">{user?.last_heartbeat ? new Date(user.last_heartbeat).toLocaleString('zh-CN') : '未确认'}</span>
-        </div>
+      <div className="glass-card p-4 rounded-2xl border border-slate-800 shadow-sm space-y-1.5">
+        <p className="text-xs font-bold text-slate-300">隐私边界说明</p>
+        <p className="text-[11px] text-slate-400 leading-relaxed">
+          正文、标题、标签、聊天内容、头像和附件都在你的设备上加密后再上传，陪伴回复也在本机生成。服务器仍能看到文件名、大小、类型、创建时间、账号邮箱这类必要信息，但看不到内容。
+        </p>
       </div>
 
-      <button onClick={logout}
-        className="w-full py-3.5 glass-card border border-red-900/20 text-red-400 font-bold rounded-2xl active:scale-95 transition-all flex items-center justify-center space-x-2 text-sm">
-        <LogOut size={16} /><span>退出登录</span>
+      <button
+        onClick={() => logout()}
+        className="w-full py-4 bg-slate-800/50 hover:bg-red-950/20 text-red-400 border border-red-900/20 rounded-2xl font-bold active:scale-95 transition-all"
+      >
+        退出登录
       </button>
-    </div>
+    </section>
   )
 }

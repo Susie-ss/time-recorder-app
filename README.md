@@ -1,279 +1,210 @@
 # 🕰️ 时光留声机
 
-> **数字遗产管理 · AI 情感陪伴 · 留声舱**
->
-> 为你珍藏无法言说的话，让爱跨越时间传递。
+> 重要时刻与记忆整理 · 留声舱 · 陪伴
 
-[![Deploy](https://img.shields.io/badge/Vercel-Deployed-black?logo=vercel)](https://vercel.com)
-[![React](https://img.shields.io/badge/React-18-61DAFB?logo=react)](https://react.dev)
-[![License](https://img.shields.io/badge/License-MIT-green)](LICENSE)
+最终交付形态是 React + Capacitor App。`apps/web/index.html` 是 React 入口，早期单文件 HTML 原型保留在 `apps/web/prototype.html`，仅用于对照，不参与构建。
 
 ---
 
 ## ✨ 功能概览
 
-| 模块 | 功能描述 |
-|------|---------|
-| 🔐 账户系统 | 注册 / 登录 / JWT 持久化会话，邮箱唯一校验 |
-| 🛡️ 安全心跳 | 状态安全环 + "我很好" 一键确认，超时状态三级预警 |
-| 📦 资产库 | 文字凭证、图片资产、重要文件三类管理，支持标签筛选 |
-| 💌 留声舱 | 文字信件 / 语音克隆 / 3D 神态摄制，三种定时发送策略 |
-| 🤖 AI 陪伴 | 创建数字亲人，设定性格 & 记忆碎片，与逝者继续对话 |
-| 👤 个人中心 | 修改昵称、邮箱展示、心跳周期自定义（7～90 天） |
+| 模块 | 功能 |
+|------|------|
+| 🔐 账户系统 | 注册 / 登录 / 演示账号 / JWT 会话 |
+| 🛡️ 报平安 | 首页显示上次确认与下次提醒，按个人设置周期提示 |
+| 📦 资产库 | 文字、图片、文档；内容与附件加密 |
+| 💌 留声舱 | 文字 / 语音 / 视频；录制、回听、编辑保留或重录、原文件导出 |
+| 🤖 陪伴 | 添加想念的人（自定义性格），上传照片 / 声音 / 影像素材，文字或语音聊天，可接在线或自定义聊天模型 |
+| 🎨 外观 | 跟随系统 / 浅色 / 深色 |
+| 👤 个人中心 | 昵称、头像（加密存储）、报平安周期（1–365 天）、外观、退出登录 |
 
 ---
 
-## 📸 截图预览
-
-> 移动端优先设计，黑金暗色调界面
-
-```
-首页（安全心跳）   资产库          留声舱          AI 陪伴
-  ┌──────────┐    ┌──────────┐    ┌──────────┐    ┌──────────┐
-  │  🛡️ 安全  │    │ 📦 文字  │    │ 💌 信件  │    │ 👤 奶奶  │
-  │  状态环   │    │ 🖼️ 图片  │    │ 🎤 语音  │    │ 温暖慈爱 │
-  │ "我很好"  │    │ 📄 文件  │    │ 🎬 视频  │    │  [对话]  │
-  └──────────┘    └──────────┘    └──────────┘    └──────────┘
-```
-
----
-
-## 🚀 快速开始
-
-### 本地运行
+## 🚀 本地运行
 
 ```bash
-# 克隆项目
-git clone https://github.com/Susie-ss/time-recorder-app.git
-cd time-recorder-app
-
-# 一键启动（前后端同时）
-./start.sh
-```
-
-访问 [http://localhost:5173](http://localhost:5173)
-
-> **前提**：已安装 Node.js ≥ 18 和 pnpm
-
-### 手动启动
-
-```bash
-# 安装依赖
 pnpm install
 
-# 启动 API（端口 3001）
-pnpm --filter api dev
+# API + 前端一起启动（API 3002，前端 5173）
+npm run dev
 
-# 启动前端（端口 5173）
+# 或分别启动
+node api/server.js
 pnpm --filter web dev
 ```
 
+访问 [http://localhost:5173](http://localhost:5173)。
+
+> 3002 端口被占用时，可通过 `PORT` 调整 API 端口；前端 Vite 代理由 `API_TARGET` 指定。
+
 ---
 
-## 🏗️ 项目架构
+## 🏗️ 项目结构
 
 ```
 time-recorder-app/
 ├── apps/
-│   ├── web/                  # 前端 React 应用
-│   │   ├── src/
-│   │   │   ├── pages/        # 5 个页面模块
-│   │   │   │   ├── AuthPage.jsx       # 登录 / 注册
-│   │   │   │   ├── HomePage.jsx       # 首页 · 安全心跳
-│   │   │   │   ├── AssetsPage.jsx     # 资产库
-│   │   │   │   ├── MessagesPage.jsx   # 留声舱
-│   │   │   │   ├── RelativesPage.jsx  # AI 陪伴
-│   │   │   │   └── ProfilePage.jsx    # 个人中心
-│   │   │   ├── components/   # Toast · Modal 等通用组件
-│   │   │   ├── store/        # Zustand 全局状态
-│   │   │   └── api/          # Axios 请求封装
-│   │   └── package.json
-│   └── api/                  # 独立 API 服务（备用）
-├── api/                      # Vercel Serverless 函数入口
-│   └── src/
-│       ├── routes/
-│       │   ├── auth.js        # 注册 / 登录 / 更新资料
-│       │   ├── assets.js      # 资产 CRUD + 文件上传
-│       │   ├── messages.js    # 留声舱 CRUD
-│       │   ├── relatives.js   # AI 亲人 CRUD + 对话
-│       │   └── heartbeat.js   # 心跳确认
-│       ├── middleware/
-│       │   └── auth.js        # JWT 验证中间件
-│       └── db.js              # lowdb 数据库初始化
-├── data/
-│   └── db.json                # JSON 文件数据库
-├── vercel.json                # Vercel 部署配置
-├── pnpm-workspace.yaml
-└── start.sh                   # 一键本地启动脚本
+│   └── web/
+│       ├── index.html          # React App 入口
+│       ├── prototype.html      # 早期 HTML 原型（不参与构建）
+│       ├── src/
+│       │   ├── pages/          # 首页 / 资产库 / 留声 / 陪伴 / 我的
+│       │   ├── components/     # Modal / Toast
+│       │   ├── store/          # Zustand + 加密数据层
+│       │   ├── lib/            # 加密、映射、AI 模板、主题
+│       │   └── api/            # Axios 封装
+│       ├── test/               # 加密层单测
+│       └── capacitor.config.json
+├── api/
+│   ├── server.js               # 本地入口（3002）
+│   ├── src/
+│   │   ├── routes/             # auth / assets / messages / relatives / ai / heartbeat
+│   │   ├── store/              # Redis 或本地 JSON 适配器
+│   │   └── blob-store.js       # 附件存储（磁盘 / KV）
+│   └── test/                   # API 契约与清理任务测试
+├── data/db.json                # 本地 JSON 数据库
+└── .github/workflows/build-apk.yml
 ```
+
+同一套路由同时服务本地与 Vercel：设置 `REDIS_URL`（或 `STORAGE=redis`）时使用 Redis，否则使用本地 JSON 文件存储。附件在本地写入 `uploads/`，在 Redis 模式下写入 KV。
+
+---
+
+## 🔐 加密与安全边界
+
+- 内容字段使用 PBKDF2-SHA256（210,000 次）派生密钥，再用 AES 加密。
+- 语音、视频、图片附件使用独立 AES-GCM 密钥，上传前在客户端加密。
+- 密钥只保存在当前会话的 `sessionStorage`，不写入数据库。
+- 登录密码不上传服务器，也不提供找回：忘记密码后，已加密内容无法恢复。
+- 演示账号退出时会清理该账号数据。
+
+**边界说明：**
+
+- 这不是严格的端到端加密。服务器仍能看到邮箱、昵称、数量、时间等元数据。
+- AI 对话的文字与回复由客户端加密后上传，但服务端仍可在写入前看到明文请求。
+- 选择「内置免费模型」时，聊天内容会经服务端转发给第三方（pollinations.ai）；选择「自定义模型」时转发到你填写的 OpenAI 兼容地址。两种情况下服务端与模型提供方都能看到明文请求。
+- API Key 用当前会话密钥加密后只保存在本设备 `localStorage`，不会上传。
+- 附件、聊天语音与陪伴素材的加密可防止服务端直接读取文件内容；但服务器仍掌握访问元数据。
+
+---
+
+## 📱 留声舱
+
+- 支持纯文字信件、语音留声、视频留声。
+- 音视频必须先完成录制才能保存，保存前可回听。
+- 已保存的加密音视频在详情页解密播放，可导出原文件。
+- 编辑时默认保留原录音，也可以重新录制并替换；保存前可放弃新录音。
+- 送达方式：安心送达（确认后）、指定日期定时送达、确认后延后送达。当前只保存设置，不会自动触发发送。
+
+---
+
+## 🤖 陪伴
+
+- 可设置称呼、关系、性格与关于 TA 的记忆；性格可点选常用标签，也可以自己写。
+- 每位亲人可保存照片 / 声音 / 影像素材（各最多 30 项，单文件 ≤ 20MB）：直接在资料里上传，或从留声舱、资产库引用。素材在设备上加密后上传，仅本人可读；第一张照片作为头像。
+- 全息预览默认让照片轻微「呼吸」；真正对口型、说话需要配置支持视频生成的自定义模型。
+- 支持文字消息与语音消息；发送后按当前模型设置生成回复，并可用设备语音合成朗读。
+- 模型设置（设置 → 陪伴模型）：
+  - 本机模板：不联网，回复由内置模板生成。
+  - 内置免费模型：经服务端转发到 pollinations.ai，无需 Key，但内容会发给第三方。
+  - 自定义模型：填 OpenAI 兼容的 `baseURL + model + API Key`，可另配动效接口（接收 `{model, image, prompt}`，返回视频 URL 的 JSON）。
+- 配置了动效接口后，资料页会显示「生成动态影像」：用当前照片生成短视频，加密保存为影像素材。未配置时不提供该入口。
+- 在线模型不可用时会退回本机模板并提示，不会伪造回复。
+- 语音合成依赖浏览器 / WebView 的 `speechSynthesis` 与中文语音包，部分设备可能没有可用中文音色。
 
 ---
 
 ## 🛠️ 技术栈
 
-### 前端
-
-| 技术 | 版本 | 用途 |
-|------|------|------|
-| React | 18 | UI 框架 |
-| Vite | 6 | 构建工具 |
-| Tailwind CSS | 3 | 样式框架 |
-| Zustand | 5 | 全局状态管理 |
-| Axios | 1 | HTTP 请求 |
-| Lucide React | — | 图标库 |
-| Capacitor | 8 | Android / iOS 打包 |
-
-### 后端
-
-| 技术 | 版本 | 用途 |
-|------|------|------|
-| Express | 4 | Web 框架 |
-| lowdb | 1 | JSON 文件数据库 |
-| bcryptjs | — | 密码加密 |
-| jsonwebtoken | — | JWT 认证 |
-| uuid | — | 唯一 ID 生成 |
+| 层 | 技术 |
+|----|------|
+| 前端 | React 18、Vite 5、Tailwind CSS 3、Zustand 4、Axios |
+| 加密 | Web Crypto（PBKDF2 / AES-GCM）、CryptoJS AES |
+| 后端 | Express 4、bcryptjs、JWT、Redis / 本地 JSON 适配器 |
+| 打包 | Capacitor 8（Android） |
 
 ---
 
-## 📱 功能详解
+## ✅ 测试
 
-### 🛡️ 安全心跳
+```bash
+npm test
+```
 
-每隔固定周期（默认 30 天）需要点击「我很好」确认在线状态。
-
-- 🟢 **状态安全**：7 天内已确认
-- 🟡 **请确认状态**：7～14 天未确认
-- 🔴 **已超时未响应**：超过 14 天未确认
-
-心跳周期可在「个人中心」自定义为 7 / 14 / 30 / 60 / 90 天。
-
----
-
-### 📦 资产库
-
-管理你的重要数字资产，支持三种类型：
-
-| 类型 | 说明 |
-|------|------|
-| 📝 文字凭证 | 账号密码、保险单号、重要说明等纯文字记录 |
-| 🖼️ 图片资产 | 扫描件、截图、证件照等图片文件 |
-| 📄 重要文件 | PDF、合同、授权书等文档文件 |
-
-支持按类型筛选，支持标签分类，点击卡片查看详情。
-
----
-
-### 💌 留声舱
-
-提前录制给亲人的信件，选择你希望他们收到的时机。
-
-**留声类型：**
-- 📝 **纯文字信件** — 最直接的心里话
-- 🎤 **语音克隆** — 保留你的声音
-- 🎬 **3D 神态摄制** — 留存你的面容与神情
-
-**发送时机：**
-| 策略 | 触发条件 |
-|------|---------|
-| ⌛ 离世后立即发送 | 心跳超时确认离世后立即触发 |
-| ⏰ 指定日期发送 | 在指定日历日期发送 |
-| ⏳ 离世后延迟发送 | 离世后 1 个月 / 3 个月 / 1 年 / 3 年 / 5 年 |
-
-每条留声可设置收件人称呼及联系方式，支持查看、编辑、删除。
-
----
-
-### 🤖 AI 陪伴
-
-创建已逝亲人的数字形象，通过 AI 与他们继续对话。
-
-**创建时可设置：**
-- 亲人姓名 & 称谓关系（如：奶奶、父亲）
-- 性格标签：温暖慈爱 / 幽默风趣 / 睿智稳重 / 严肃认真
-- 记忆碎片：输入关于他们的真实记忆，让 AI 角色更真实
-
-创建后可随时开启对话，AI 会根据设定的性格和记忆碎片作出回应。
-
----
-
-### 👤 个人中心
-
-- 修改昵称
-- 查看邮箱
-- 自定义心跳提醒周期
-- 数据统计概览（资产数 / 留声数 / AI 亲人数）
-- 一键登出
-
----
-
-## 🌐 部署到 Vercel
-
-1. Fork 本仓库到你的 GitHub 账号
-2. 在 [Vercel](https://vercel.com) 导入该 repo
-3. Vercel 会自动读取 `vercel.json` 配置，无需额外设置
-4. 点击 **Deploy** 完成部署
-
-> ⚠️ **注意**：Vercel Serverless 环境下 `/tmp` 目录为临时存储，每次冷启动后文件上传内容会丢失。如需持久化文件，建议接入对象存储（如腾讯云 COS、阿里云 OSS）。
+包含 API 契约测试（鉴权、资产归属隔离、附件下载/删除、陪伴素材上传/引用/归属隔离、AI 转发与输入校验、演示账号退出清理）、过期演示账号清理测试，以及文本 / 附件加密层测试（v2 信封、防篡改、旧格式兼容、AES-GCM）。测试使用临时数据库与上传目录，不会污染本地数据。
 
 ---
 
 ## 📦 Android 打包
 
 ```bash
-# 1. 构建前端
-cd apps/web && npm run build
-
-# 2. 同步到 Capacitor
-npx cap sync android
-
-# 3. 用 Android Studio 打开
-npx cap open android
-
-# 或通过 GitHub Actions 自动构建
-# 见 .github/workflows/build-apk.yml
+cd apps/web
+pnpm exec vite build
+pnpm exec cap add android      # 首次
+pnpm exec cap sync android
+pnpm exec cap open android     # Android Studio
 ```
 
-> **环境要求**：Android SDK 36，JDK 17，Capacitor 8.x
+`@capacitor/android` 已在 `apps/web` 中固定为 `8.3.4`，请使用 `pnpm install --frozen-lockfile`；不要在执行构建时临时 `pnpm add`，否则产物不可复现。
+
+GitHub Actions 会在 `main` 分支推送时构建 debug APK，自动写入录音与相机权限，并缓存 pnpm 与 Gradle 依赖。产物见 Actions 的 `time-recorder-debug` artifact。
+
+**真机验收清单：**
+
+- [ ] 首次进入时允许 / 拒绝麦克风后，录音入口都有明确提示，不崩溃
+- [ ] 录音中来电或切后台，停止后可正常保存；返回前台后录音状态正确
+- [ ] 录制 1 分钟以上语音、20MB 以内视频可上传、回听、导出
+- [ ] 拍照 / 选择大图上传后，详情页可解密预览
+- [ ] `speechSynthesis` 无中文音色时，AI 回复仍有文字且不报错
+- [ ] 断网时登录、上传、AI 发送显示可理解的错误，恢复网络后可重试
+- [ ] 浅色 / 深色 / 跟随系统切换后，弹窗与底部导航不遮挡按钮
+
+> 环境要求：Android SDK 36、JDK 17、Capacitor 8。
 
 ---
 
-## 📋 API 接口
+## 📋 主要接口
 
 | 方法 | 路径 | 说明 |
 |------|------|------|
-| POST | `/api/auth/register` | 注册（邮箱唯一） |
-| POST | `/api/auth/login` | 登录，返回 JWT |
-| GET  | `/api/auth/me` | 获取当前用户信息 |
-| PATCH| `/api/auth/profile` | 更新昵称 / 心跳周期 |
-| POST | `/api/heartbeat` | 发送心跳"我很好" |
-| GET  | `/api/assets` | 获取资产列表 |
-| POST | `/api/assets` | 新增资产（支持文件上传） |
-| DELETE | `/api/assets/:id` | 删除资产 |
-| GET  | `/api/messages` | 获取留声列表 |
-| POST | `/api/messages` | 新建留声舱 |
-| PUT  | `/api/messages/:id` | 编辑留声舱 |
-| DELETE | `/api/messages/:id` | 删除留声舱 |
-| GET  | `/api/relatives` | 获取 AI 亲人列表 |
-| POST | `/api/relatives` | 创建数字亲人 |
-| DELETE | `/api/relatives/:id` | 删除数字亲人 |
-| POST | `/api/relatives/:id/chat` | 与数字亲人对话 |
+| POST | `/api/auth/register` | 注册 |
+| POST | `/api/auth/login` | 登录 |
+| POST | `/api/auth/demo/login` | 演示账号登录 |
+| POST | `/api/auth/demo/logout` | 演示账号退出并清理 |
+| GET | `/api/auth/me` | 当前用户 |
+| PATCH | `/api/auth/profile` | 昵称 / 头像（加密）/ 报平安周期 |
+| POST | `/api/heartbeat` | 记录本次报平安 |
+| GET/POST | `/api/assets` | 资产列表 / 新增 |
+| GET | `/api/assets/:id/file` | 下载附件（需鉴权且仅本人） |
+| PATCH | `/api/assets/:id` | 编辑资产（可替换附件） |
+| DELETE | `/api/assets/:id` | 删除资产并清理附件 |
+| GET/POST | `/api/messages` | 留声列表 / 新建 |
+| PATCH | `/api/messages/:id` | 编辑留声 |
+| GET | `/api/messages/:id/file` | 获取加密附件 |
+| DELETE | `/api/messages/:id` | 删除留声 |
+| GET/POST | `/api/relatives` | AI 亲人列表 / 创建 |
+| PATCH/DELETE | `/api/relatives/:id` | 编辑 / 删除 AI 亲人（删除时清理素材与聊天） |
+| GET/POST | `/api/relatives/:id/chat` | 聊天记录 / 发送消息 |
+| GET | `/api/relatives/:id/chat/:chatId/file` | 获取加密聊天语音 |
+| POST | `/api/relatives/:id/materials` | 上传陪伴素材（照片 / 声音 / 影像） |
+| POST | `/api/relatives/:id/materials/import` | 从留声或资产引用素材 |
+| GET/DELETE | `/api/relatives/:id/materials/:mid` | 获取 / 删除加密素材 |
+| POST | `/api/ai/chat` | 转发聊天请求到免费或自定义模型 |
+| POST | `/api/ai/animate` | 转发照片动效请求（自定义模型） |
 
-所有受保护接口需携带 `Authorization: Bearer <token>` 请求头。
+受保护接口需携带 `Authorization: Bearer <token>`。
 
 ---
 
-## 🗂️ 数据存储
+## ⚠️ 已知限制
 
-本地开发使用 `data/db.json` 作为 JSON 文件数据库（lowdb），开箱即用，无需安装数据库。
-
-```json
-{
-  "users": [],
-  "assets": [],
-  "messages": [],
-  "relatives": []
-}
-```
+- 联系人通知、自动发送、分享与撤回尚未实现。
+- 尚未实现声音克隆：语音回复使用设备系统音色，不模仿素材里的原声；也不基于原声做检索。
+- 照片「活起来」默认只是轻微动效；真实口型 / 对话视频依赖用户自备的付费视频模型。
+- 在线模型（免费或自定义）都能看到发送的聊天内容，请勿输入敏感信息。
+- Vercel Serverless 的 `/tmp` 不适合持久化附件；生产环境请配置 `REDIS_URL`（附件写入 KV），或后续接入对象存储。
+- 演示账号每次退出都会重置，不适合保存长期数据。
+- 真实 Android 设备上的麦克风、相机与中文语音合成仍需按上方清单人工验收。
 
 ---
 

@@ -1,7 +1,8 @@
 import axios from 'axios'
+import { getToken, setToken, clearEncryptionKeys } from '../lib/crypto'
 
 const isCapacitorNative = typeof window !== 'undefined' &&
-  (window.Capacitor?.isNativePlatform || window.location.protocol === 'capacitor:')
+  (window.Capacitor?.isNativePlatform?.() === true || window.location.protocol === 'capacitor:')
 
 const baseURL = isCapacitorNative
   ? 'https://time-recorder-app.vercel.app/api'
@@ -9,21 +10,27 @@ const baseURL = isCapacitorNative
 
 const api = axios.create({ baseURL })
 
-api.interceptors.request.use(cfg => {
-  const token = localStorage.getItem('tr_token')
+api.interceptors.request.use((cfg) => {
+  const token = getToken()
   if (token) cfg.headers.Authorization = `Bearer ${token}`
   return cfg
 })
 
 api.interceptors.response.use(
-  r => r.data,
-  err => {
-    if (err.response?.status === 401) {
-      localStorage.removeItem('tr_token')
-      window.location.reload()
+  (response) => response.data,
+  (error) => {
+    if (error.response?.status === 401) {
+      setToken(null)
+      clearEncryptionKeys()
+      window.dispatchEvent(new CustomEvent('tr:auth-expired'))
     }
-    return Promise.reject(err.response?.data?.error || '请求失败')
+    const message = error.response?.data?.error || error.message || '请求失败'
+    return Promise.reject(message)
   }
 )
+
+export function apiUpload(path, formData, method = 'POST') {
+  return api.request({ url: path, method, data: formData })
+}
 
 export default api

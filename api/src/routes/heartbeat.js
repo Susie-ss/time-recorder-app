@@ -5,7 +5,7 @@ const { auth } = require('../middleware/auth');
 
 const router = express.Router();
 
-router.post('/', auth, async (req, res) => {
+router.post('/', auth, async (req, res, next) => {
   try {
     const id = uuidv4();
     const hb = { id, user_id: req.user.id, created_at: new Date().toISOString() };
@@ -23,10 +23,10 @@ router.post('/', auth, async (req, res) => {
     }
 
     res.json({ success: true, timestamp: now });
-  } catch (e) { res.status(500).json({ error: e.message }); }
+  } catch (e) { next(e); }
 });
 
-router.get('/history', auth, async (req, res) => {
+router.get('/history', auth, async (req, res, next) => {
   try {
     const ids = await db.zrange(`hbs:${req.user.id}`, -30, -1);
     if (!ids || ids.length === 0) return res.json([]);
@@ -35,7 +35,7 @@ router.get('/history', auth, async (req, res) => {
     const raws = await db.mget(...keys);
     const history = raws.filter(r => r).map(r => (typeof r === 'string' ? JSON.parse(r) : r));
     res.json(history);
-  } catch (e) { res.status(500).json({ error: e.message }); }
+  } catch (e) { next(e); }
 });
 
 module.exports = router;

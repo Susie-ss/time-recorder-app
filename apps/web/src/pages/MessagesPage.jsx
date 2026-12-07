@@ -1,25 +1,53 @@
-import React, { useState } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { useStore } from '../store'
 import Modal from '../components/Modal'
-import { Plus, FileText, Mic, Video, Trash2, Edit3 } from 'lucide-react'
+import DatePicker from '../components/DatePicker'
+import { fetchDecryptedMessageBlob, downloadDecryptedMessageFile } from '../lib/crypto'
+import { Plus, FileText, Mic, Video, Trash2, Edit3, Square, Download, Play, Pause } from 'lucide-react'
 
 const TYPE_INFO = {
   text:  { label: '纯文字信件',  icon: FileText, color: 'purple' },
-  audio: { label: '语音克隆',    icon: Mic,      color: 'blue' },
-  video: { label: '3D神态摄制',  icon: Video,    color: 'red' },
+  audio: { label: '语音留声',    icon: Mic,      color: 'blue' },
+  video: { label: '视频留声',    icon: Video,    color: 'red' },
+}
+
+const TYPE_CLASSES = {
+  purple: {
+    badge: 'bg-purple-950/50 text-purple-300 border-purple-800/30',
+    active: 'border-purple-600 bg-purple-950/40',
+    activeIcon: 'text-purple-400',
+    activeText: 'text-purple-300'
+  },
+  blue: {
+    badge: 'bg-blue-950/50 text-blue-300 border-blue-800/30',
+    active: 'border-blue-600 bg-blue-950/40',
+    activeIcon: 'text-blue-400',
+    activeText: 'text-blue-300'
+  },
+  red: {
+    badge: 'bg-red-950/50 text-red-300 border-red-800/30',
+    active: 'border-red-600 bg-red-950/40',
+    activeIcon: 'text-red-400',
+    activeText: 'text-red-300'
+  }
 }
 
 const SEND_TYPES = [
-  { value: 'death_immediate', label: '⌛ 确认离世后立即发送' },
-  { value: 'fixed_date',      label: '⏰ 指定日期定时发送' },
-  { value: 'death_delay',     label: '⏳ 离世后延后发送' },
+  { value: 'death_immediate', label: '安心送达（确认后立即）' },
+  { value: 'fixed_date',      label: '定时送达（指定日期）' },
+  { value: 'death_delay',     label: '延迟送达（确认后延后）' },
 ]
 const DELAY_OPTIONS = ['1个月后', '3个月后', '1年后', '3年后', '5年后']
+const delayText = (value) => String(value || '').replace(/后$/, '')
+const dateText = (value) => {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value || ''))
+  return match ? `${match[1]}年${Number(match[2])}月${Number(match[3])}日` : String(value || '')
+}
 
 function sendLabel(msg) {
-  if (msg.send_type === 'death_immediate') return '离世后立即发送'
-  if (msg.send_type === 'fixed_date') return `定时：${msg.send_time}`
-  if (msg.send_type === 'death_delay') return `离世 ${msg.send_time} 后发送`
+  if (msg.send_type === 'death_immediate') return '安心送达'
+  if (msg.send_type === 'fixed_date') return `定时送达：${dateText(msg.send_time)}`
+  if (msg.send_type === 'death_delay') return `确认后 ${delayText(msg.send_time)} 送达`
   return ''
 }
 
@@ -37,44 +65,75 @@ export default function MessagesPage() {
   }
 
   return (
-    <div className="space-y-3">
+    <section className="py-4 space-y-6">
+      <div className="flex justify-between items-end mb-2">
+        <h2 className="text-2xl font-bold text-slate-100">留声机</h2>
+        <button
+          onClick={() => setModal({ type: 'add' })}
+          className="w-8 h-8 bg-purple-600 text-white rounded-lg flex items-center justify-center shadow-lg hover:bg-purple-500 active:scale-95 transition-all"
+        >
+          <Plus className="w-5 h-5" />
+        </button>
+      </div>
+      <p className="text-xs text-slate-400 -mt-2">
+        把想说的话写下来，或录一段声音、视频。换设备登录也能解密回听，原文件可以导出。
+      </p>
+
       {messages.length === 0 ? (
-        <div className="text-center py-16 text-slate-600 space-y-2">
-          <Mic className="w-10 h-10 mx-auto opacity-30" />
-          <p className="text-sm">还没有留声舱</p>
+        <div className="col-span-2 text-center py-16 text-slate-500 text-sm">
+          <Mic className="w-10 h-10 mx-auto mb-3 text-slate-600" />
+          <p>点右上角的 +，留下第一封留声</p>
         </div>
       ) : (
         <div className="grid grid-cols-2 gap-3">
-          {messages.map(msg => {
+          {messages.map((msg) => {
             const ti = TYPE_INFO[msg.type]
+            const tc = TYPE_CLASSES[ti.color]
             const Icon = ti.icon
+            const mediaTypeText = msg.type === 'audio' ? '语音留言' : msg.type === 'video' ? '视频留言' : '纯文字'
             return (
-              <div key={msg.id}
+              <div
+                key={msg.id}
                 onClick={() => setModal({ type: 'detail', msg })}
-                className="glass-card p-4 rounded-3xl border border-slate-800 hover:border-purple-500/30 cursor-pointer active:scale-[0.97] transition-all space-y-3 group relative">
-                <button onClick={e => { e.stopPropagation(); handleDelete(msg.id) }}
-                  className="absolute top-3 right-3 opacity-0 group-hover:opacity-100 text-slate-600 hover:text-red-400 transition-all">
-                  <Trash2 size={13} />
+                className="glass-card p-4 rounded-3xl aspect-square flex flex-col justify-between shadow-sm border border-slate-800 hover:border-purple-500/40 transition-all relative group cursor-pointer active:scale-[0.97]"
+              >
+                <button
+                  onClick={(event) => { event.stopPropagation(); handleDelete(msg.id) }}
+                  className="absolute top-3 right-3 text-slate-600 hover:text-red-400 opacity-0 group-hover:opacity-100 transition-opacity z-10"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
                 </button>
-                <span className={`text-[9px] font-bold px-2 py-0.5 rounded-full border bg-${ti.color}-950/50 text-${ti.color}-300 border-${ti.color}-800/30`}>
-                  {ti.label}
-                </span>
-                <p className="text-sm font-semibold text-slate-200 line-clamp-2 leading-snug">{msg.title}</p>
-                <div className="space-y-0.5">
-                  <p className="text-[10px] text-slate-500 truncate">致：{msg.recipient}</p>
-                  <p className="text-[10px] text-slate-600 truncate">{sendLabel(msg)}</p>
+                <div className="flex items-center justify-between">
+                  <div className="w-8 h-8 bg-slate-900 rounded-xl flex items-center justify-center text-slate-400 border border-slate-800">
+                    <Icon className="w-4 h-4" />
+                  </div>
+                  <span className={`text-[9px] px-2 py-0.5 rounded-full border ${tc.badge}`}>
+                    {mediaTypeText}
+                  </span>
+                </div>
+                <div>
+                  <p className="text-[10px] text-slate-400">致：{msg.recipient}</p>
+                  <p className="text-[9px] text-slate-500 truncate mb-1">📬 {msg.contact || '无联系方式'}</p>
+                  <h4 className="text-xs font-bold text-slate-200 leading-tight truncate mb-1">{msg.title}</h4>
+                  <span className="text-[9px] text-purple-400 font-semibold block">{sendLabel(msg)}</span>
+                  {msg.type === 'audio' && msg.has_file && (
+                    <InlineAudioButton messageId={msg.id} />
+                  )}
+                  {msg.type === 'video' && msg.has_file && (
+                    <button
+                      onClick={(event) => { event.stopPropagation(); setModal({ type: 'detail', msg }) }}
+                      className="mt-2 w-full py-1.5 bg-red-600/20 hover:bg-red-600/40 text-red-300 text-[10px] rounded-lg flex items-center justify-center gap-1 transition-all border border-red-500/20"
+                    >
+                      <Play className="w-3 h-3" />
+                      <span>播放视频</span>
+                    </button>
+                  )}
                 </div>
               </div>
             )
           })}
         </div>
       )}
-
-      <button onClick={() => setModal({ type: 'add' })}
-        className="fixed bottom-24 right-5 flex items-center justify-center bg-gradient-to-br from-purple-600 to-indigo-600 rounded-full shadow-xl text-white active:scale-90 transition-all glow-purple"
-        style={{ width: 52, height: 52 }}>
-        <Plus size={24} />
-      </button>
 
       {modal?.type === 'add' && (
         <AddMessageModal onClose={() => setModal(null)} />
@@ -94,7 +153,63 @@ export default function MessagesPage() {
           onDone={(updated) => setModal({ type: 'detail', msg: updated })}
         />
       )}
-    </div>
+    </section>
+  )
+}
+
+function InlineAudioButton({ messageId }) {
+  const { showToast } = useStore()
+  const [status, setStatus] = useState('idle')
+  const audioRef = useRef(null)
+  const urlRef = useRef('')
+
+  useEffect(() => {
+    return () => {
+      if (audioRef.current) {
+        audioRef.current.onended = null
+        audioRef.current.onerror = null
+        audioRef.current.pause()
+      }
+      if (urlRef.current) URL.revokeObjectURL(urlRef.current)
+    }
+  }, [])
+
+  const toggle = async (event) => {
+    event.stopPropagation()
+    if (status === 'playing') {
+      audioRef.current?.pause()
+      setStatus('idle')
+      return
+    }
+    if (status === 'loading') return
+    setStatus('loading')
+    try {
+      const blob = await fetchDecryptedMessageBlob(messageId)
+      if (urlRef.current) URL.revokeObjectURL(urlRef.current)
+      urlRef.current = URL.createObjectURL(blob)
+      const audio = new Audio(urlRef.current)
+      audioRef.current = audio
+      audio.onended = () => setStatus('idle')
+      audio.onerror = () => setStatus('idle')
+      audio.play().catch(() => {
+        setStatus('idle')
+        showToast('播放失败，请打开详情重试', 'error')
+      })
+      setStatus('playing')
+    } catch (err) {
+      setStatus('idle')
+      showToast('录音解密失败', 'error')
+    }
+  }
+
+  return (
+    <button
+      onClick={toggle}
+      className="mt-2 w-full py-1.5 bg-purple-600/20 hover:bg-purple-600/40 text-purple-300 text-[10px] rounded-lg flex items-center justify-center gap-1 transition-all border border-purple-500/20"
+    >
+      {status === 'playing' ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+      <span>{status === 'loading' ? '解密中…' : status === 'playing' ? '暂停播放' : '播放录音'}</span>
+    </button>
   )
 }
 
@@ -102,36 +217,190 @@ function AddMessageModal({ onClose }) {
   const { addMessage, showToast } = useStore()
   const [form, setForm] = useState({ type: 'text', title: '', content: '', recipient: '', contact: '', send_type: 'death_immediate', send_time: '' })
   const [loading, setLoading] = useState(false)
+  const [mediaBlob, setMediaBlob] = useState(null)
+  const [previewUrl, setPreviewUrl] = useState('')
+  const [recording, setRecording] = useState(false)
+  const [seconds, setSeconds] = useState(0)
+  const recorderRef = useRef(null)
+  const streamRef = useRef(null)
+  const chunksRef = useRef([])
+  const timerRef = useRef(null)
+  const previewRef = useRef('')
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }))
 
+  const stopStream = () => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => track.stop())
+      streamRef.current = null
+    }
+    clearInterval(timerRef.current)
+  }
+
+  const resetMedia = () => {
+    if (recorderRef.current?.state === 'recording') {
+      recorderRef.current.onstop = null
+      recorderRef.current.stop()
+    }
+    recorderRef.current = null
+    stopStream()
+    setRecording(false)
+    setSeconds(0)
+    setMediaBlob(null)
+    setPreviewUrl('')
+    if (previewRef.current) {
+      URL.revokeObjectURL(previewRef.current)
+      previewRef.current = ''
+    }
+  }
+
+  const handleClose = () => {
+    resetMedia()
+    onClose()
+  }
+
+  useEffect(() => () => {
+    if (recorderRef.current?.state === 'recording') {
+      recorderRef.current.onstop = null
+      recorderRef.current.stop()
+    }
+    stopStream()
+    if (previewRef.current) URL.revokeObjectURL(previewRef.current)
+  }, [])
+
+  const startRecording = async () => {
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      showToast('当前环境不支持录音', 'warning')
+      return
+    }
+    resetMedia()
+    try {
+      const constraints = form.type === 'video'
+        ? { audio: true, video: { facingMode: 'user' } }
+        : { audio: true }
+      const stream = await navigator.mediaDevices.getUserMedia(constraints)
+      streamRef.current = stream
+      const candidates = form.type === 'video'
+        ? ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4']
+        : ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4']
+      const mimeType = candidates.find((type) => MediaRecorder.isTypeSupported?.(type)) || ''
+      const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined)
+      chunksRef.current = []
+      recorder.ondataavailable = (event) => {
+        if (event.data.size > 0) chunksRef.current.push(event.data)
+      }
+      recorder.onstop = () => {
+        const type = recorder.mimeType || (form.type === 'video' ? 'video/webm' : 'audio/webm')
+        const blob = new Blob(chunksRef.current, { type })
+        setMediaBlob(blob)
+        if (previewRef.current) URL.revokeObjectURL(previewRef.current)
+        previewRef.current = URL.createObjectURL(blob)
+        setPreviewUrl(previewRef.current)
+        stopStream()
+        setRecording(false)
+      }
+      recorder.start()
+      recorderRef.current = recorder
+      setRecording(true)
+      setSeconds(0)
+      timerRef.current = setInterval(() => setSeconds((value) => value + 1), 1000)
+    } catch (err) {
+      resetMedia()
+      showToast('无法访问麦克风或摄像头：' + (err.message || err), 'error')
+    }
+  }
+
+  const stopRecording = () => {
+    if (recorderRef.current?.state === 'recording') recorderRef.current.stop()
+  }
+
+  const discardRecording = () => {
+    resetMedia()
+  }
+
   const submit = async () => {
-    if (!form.title.trim() || !form.recipient.trim() || !form.content.trim()) {
-      showToast('请填写必填字段', 'warning'); return
+    if (!form.title.trim() || !form.recipient.trim()) {
+      showToast('请填写标题和收件人', 'warning'); return
+    }
+    if (form.type === 'text' && !form.content.trim()) {
+      showToast('请输入信件内容', 'warning'); return
+    }
+    if (form.type !== 'text' && !mediaBlob) {
+      showToast('请先完成录制', 'warning'); return
+    }
+    if (form.send_type !== 'death_immediate' && !form.send_time) {
+      showToast('请选择发送时间', 'warning'); return
     }
     setLoading(true)
     try {
-      await addMessage(form)
+      const content = form.type === 'text'
+        ? form.content
+        : form.type === 'audio'
+          ? `[语音留声] 时长 ${seconds} 秒`
+          : '[视频留声]'
+      const extension = form.type === 'video' ? 'webm' : 'webm'
+      const file = mediaBlob
+        ? new File([mediaBlob], `${form.type}_${Date.now()}.${extension}`, {
+            type: mediaBlob.type || (form.type === 'video' ? 'video/webm' : 'audio/webm')
+          })
+        : null
+      await addMessage({ ...form, content, file })
       showToast('留声舱已创建', 'success')
-      onClose()
-    } catch (e) { showToast(e, 'error') }
+      handleClose()
+    } catch (e) { showToast(String(e), 'error') }
     finally { setLoading(false) }
   }
 
   return (
-    <Modal onClose={onClose}>
+    <Modal onClose={handleClose}>
       <div className="space-y-4">
         <h3 className="text-lg font-bold text-white">新建留声舱</h3>
-        {/* Type */}
         <div className="grid grid-cols-3 gap-2">
-          {Object.entries(TYPE_INFO).map(([v, { label, icon: Icon, color }]) => (
-            <button key={v} onClick={() => set('type', v)}
-              className={`p-3 rounded-2xl border text-center transition-all
-                ${form.type === v ? `border-${color}-600 bg-${color}-950/40` : 'border-slate-800 glass-card'}`}>
-              <Icon className={`w-5 h-5 mx-auto mb-1 ${form.type === v ? `text-${color}-400` : 'text-slate-500'}`} size={20} />
-              <p className={`text-[10px] font-semibold ${form.type === v ? `text-${color}-300` : 'text-slate-500'}`}>{label}</p>
-            </button>
-          ))}
+          {Object.entries(TYPE_INFO).map(([v, { label, icon: Icon, color }]) => {
+            const tc = TYPE_CLASSES[color]
+            return (
+              <button key={v} onClick={() => { if (v !== form.type) resetMedia(); set('type', v) }}
+                className={`p-3 rounded-2xl border text-center transition-all
+                  ${form.type === v ? tc.active : 'border-slate-800 glass-card'}`}>
+                <Icon className={`w-5 h-5 mx-auto mb-1 ${form.type === v ? tc.activeIcon : 'text-slate-500'}`} size={20} />
+                <p className={`text-[10px] font-semibold ${form.type === v ? tc.activeText : 'text-slate-500'}`}>{label}</p>
+              </button>
+            )
+          })}
         </div>
+
+        {form.type !== 'text' && (
+          <div className="rounded-2xl border border-slate-700 bg-slate-900/60 p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-xs font-semibold text-slate-200">
+                  {form.type === 'audio' ? '录制语音留声' : '录制视频留声'}
+                </p>
+                <p className="text-[10px] text-slate-500 mt-0.5">
+                  {recording ? `正在录制 ${seconds} 秒` : mediaBlob ? `已录制 ${seconds} 秒` : '录制后可回听，再保存'}
+                </p>
+              </div>
+              <button
+                onClick={recording ? stopRecording : startRecording}
+                className={`flex items-center space-x-1.5 px-3 py-2 rounded-xl text-xs font-bold active:scale-95 transition-all
+                  ${recording ? 'bg-red-600 text-white' : 'bg-purple-600 text-white'}`}
+              >
+                {recording ? <Square size={13} /> : <Mic size={13} />}
+                <span>{recording ? '停止' : mediaBlob ? '重录' : '开始'}</span>
+              </button>
+            </div>
+            {previewUrl && (
+              form.type === 'audio'
+                ? <audio src={previewUrl} controls className="w-full" />
+                : <video src={previewUrl} controls playsInline className="w-full rounded-xl max-h-48 bg-black" />
+            )}
+            {mediaBlob && !recording && (
+              <button onClick={discardRecording} className="text-[10px] text-slate-400 hover:text-slate-200">
+                删除本次录制
+              </button>
+            )}
+          </div>
+        )}
+
         <input value={form.title} onChange={e => set('title', e.target.value)} placeholder="留声标题 *"
           className="w-full bg-slate-800 text-white text-sm rounded-xl px-4 py-3 outline-none focus:ring-1 focus:ring-purple-500" />
         <div className="grid grid-cols-2 gap-2">
@@ -140,27 +409,30 @@ function AddMessageModal({ onClose }) {
           <input value={form.contact} onChange={e => set('contact', e.target.value)} placeholder="联系方式"
             className="bg-slate-800 text-white text-sm rounded-xl px-4 py-3 outline-none focus:ring-1 focus:ring-purple-500" />
         </div>
-        <textarea value={form.content} onChange={e => set('content', e.target.value)} placeholder="信件内容 *" rows={5}
+        <textarea value={form.content} onChange={e => set('content', e.target.value)}
+          placeholder={form.type === 'text' ? '信件内容 *' : '备注（可选）'} rows={form.type === 'text' ? 5 : 2}
           className="w-full bg-slate-800 text-white text-sm rounded-xl px-4 py-3 outline-none focus:ring-1 focus:ring-purple-500 resize-none" />
-        {/* Send type */}
         <div className="bg-slate-900/60 rounded-2xl p-4 border border-slate-800 space-y-3">
-          <p className="text-[10px] text-indigo-300 font-bold uppercase tracking-widest">发送时机</p>
+          <p className="text-[10px] text-indigo-300 font-bold uppercase tracking-widest">送达方式</p>
           <select value={form.send_type} onChange={e => set('send_type', e.target.value)}
             className="w-full bg-slate-800 text-slate-200 text-xs rounded-xl px-4 py-3 outline-none">
             {SEND_TYPES.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
           {form.send_type === 'fixed_date' && (
-            <input type="date" value={form.send_time} onChange={e => set('send_time', e.target.value)}
-              className="w-full bg-slate-800 text-white text-xs rounded-xl px-4 py-3 outline-none" />
+            <DatePicker value={form.send_time} onChange={(value) => set('send_time', value)} />
           )}
           {form.send_type === 'death_delay' && (
             <select value={form.send_time} onChange={e => set('send_time', e.target.value)}
               className="w-full bg-slate-800 text-slate-200 text-xs rounded-xl px-4 py-3 outline-none">
-              {DELAY_OPTIONS.map(d => <option key={d} value={d}>离世 {d}</option>)}
+              <option value="">请选择延后时长</option>
+              {DELAY_OPTIONS.map(d => <option key={d} value={d}>确认后 {delayText(d)}</option>)}
             </select>
           )}
+          <p className="text-[10px] leading-relaxed text-slate-500">
+            安心送达：当你长期无法亲自确认时，由你指定的人完成确认后送出。当前版本只保存托付设置，不会自动发送。
+          </p>
         </div>
-        <button onClick={submit} disabled={loading}
+        <button onClick={submit} disabled={loading} 
           className="w-full py-3.5 bg-purple-600 hover:bg-purple-500 text-white font-bold rounded-2xl active:scale-95 transition-all disabled:opacity-50">
           {loading ? '保存中…' : '创建留声舱'}
         </button>
@@ -169,13 +441,54 @@ function AddMessageModal({ onClose }) {
   )
 }
 
+function DecryptedMedia({ messageId, type }) {
+  const [url, setUrl] = useState('')
+  const [status, setStatus] = useState('loading')
+
+  useEffect(() => {
+    let active = true
+    let objectUrl = ''
+    setStatus('loading')
+    setUrl('')
+    fetchDecryptedMessageBlob(messageId)
+      .then((blob) => {
+        if (!active) return
+        objectUrl = URL.createObjectURL(blob)
+        setUrl(objectUrl)
+        setStatus('ready')
+      })
+      .catch(() => { if (active) setStatus('error') })
+    return () => {
+      active = false
+      if (objectUrl) URL.revokeObjectURL(objectUrl)
+    }
+  }, [messageId])
+
+  if (status === 'loading') return <p className="text-xs text-slate-500">附件解密中…</p>
+  if (status === 'error') return <p className="text-xs text-red-400">附件加载失败，请稍后重试</p>
+  return type === 'video'
+    ? <video src={url} controls playsInline className="w-full rounded-xl max-h-64 bg-black" />
+    : <audio src={url} controls className="w-full" />
+}
+
 function MessageDetailModal({ msg, onClose, onDelete, onEdit }) {
+  const { showToast } = useStore()
   const ti = TYPE_INFO[msg.type]
+  const tc = TYPE_CLASSES[ti.color]
+
+  const handleExport = async () => {
+    try {
+      await downloadDecryptedMessageFile(msg.id, msg.file_name)
+    } catch (err) {
+      showToast('导出失败：' + err, 'error')
+    }
+  }
+
   return (
     <Modal onClose={onClose}>
       <div className="space-y-4">
         <div className="flex items-center space-x-2">
-          <span className={`text-[9px] font-bold px-2 py-0.5 rounded-full border bg-${ti.color}-950/50 text-${ti.color}-300 border-${ti.color}-800/30`}>
+          <span className={`text-[9px] font-bold px-2 py-0.5 rounded-full border ${tc.badge}`}>
             {ti.label}
           </span>
           <span className="text-xs text-slate-500">{new Date(msg.created_at).toLocaleDateString('zh-CN')}</span>
@@ -187,9 +500,28 @@ function MessageDetailModal({ msg, onClose, onDelete, onEdit }) {
           {msg.contact && <p className="text-xs text-slate-500">{msg.contact}</p>}
         </div>
         <div className="bg-slate-900/60 rounded-2xl p-4 border border-slate-800 space-y-2">
-          <p className="text-[10px] text-indigo-300 uppercase tracking-widest">发送时机</p>
+          <p className="text-[10px] text-indigo-300 uppercase tracking-widest">送达方式</p>
           <p className="text-sm text-slate-200">{sendLabel(msg)}</p>
+          <p className="text-[10px] leading-relaxed text-slate-500">
+            当前版本只保存托付设置，不会自动发送。收件人和内容都在你的设备上加密，只有你本人登录后能看到。随时可以编辑或删除。
+          </p>
         </div>
+        {msg.type !== 'text' && (
+          <div className="bg-slate-900/60 rounded-2xl p-4 border border-slate-800 space-y-2">
+            <p className="text-[10px] text-slate-400 uppercase tracking-widest">
+              {msg.type === 'audio' ? '原声回放' : '视频回放'}
+            </p>
+            {msg.has_file
+              ? <DecryptedMedia messageId={msg.id} type={msg.type} />
+              : <p className="text-xs text-red-400">该留声没有附件</p>}
+            {msg.has_file && (
+              <button onClick={handleExport}
+                className="flex items-center space-x-1.5 text-xs text-indigo-400 hover:text-indigo-300 active:scale-95 transition-all">
+                <Download size={13} /><span>导出原文件</span>
+              </button>
+            )}
+          </div>
+        )}
         <div className="bg-slate-900/60 rounded-2xl p-4 border border-slate-800 space-y-2">
           <p className="text-[10px] text-slate-400 uppercase tracking-widest">内容</p>
           <p className="text-sm text-slate-200 leading-relaxed whitespace-pre-wrap max-h-52 overflow-y-auto no-scrollbar">{msg.content}</p>
@@ -214,7 +546,90 @@ function EditMessageModal({ msg, onClose, onDone }) {
     contact: msg.contact || '', send_type: msg.send_type, send_time: msg.send_time || ''
   })
   const [loading, setLoading] = useState(false)
+  const [newBlob, setNewBlob] = useState(null)
+  const [previewUrl, setPreviewUrl] = useState('')
+  const [recording, setRecording] = useState(false)
+  const recorderRef = useRef(null)
+  const streamRef = useRef(null)
+  const chunksRef = useRef([])
+  const previewRef = useRef('')
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }))
+
+  const stopStream = () => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => track.stop())
+      streamRef.current = null
+    }
+  }
+
+  const resetNewRecording = () => {
+    if (recorderRef.current?.state === 'recording') {
+      recorderRef.current.onstop = null
+      recorderRef.current.stop()
+    }
+    recorderRef.current = null
+    stopStream()
+    setRecording(false)
+    setNewBlob(null)
+    setPreviewUrl('')
+    if (previewRef.current) {
+      URL.revokeObjectURL(previewRef.current)
+      previewRef.current = ''
+    }
+  }
+
+  useEffect(() => () => {
+    if (recorderRef.current?.state === 'recording') {
+      recorderRef.current.onstop = null
+      recorderRef.current.stop()
+    }
+    stopStream()
+    if (previewRef.current) URL.revokeObjectURL(previewRef.current)
+  }, [])
+
+  const startRecording = async () => {
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      showToast('当前环境不支持录音', 'warning')
+      return
+    }
+    resetNewRecording()
+    try {
+      const constraints = msg.type === 'video'
+        ? { audio: true, video: { facingMode: 'user' } }
+        : { audio: true }
+      const stream = await navigator.mediaDevices.getUserMedia(constraints)
+      streamRef.current = stream
+      const candidates = msg.type === 'video'
+        ? ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4']
+        : ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4']
+      const mimeType = candidates.find((type) => MediaRecorder.isTypeSupported?.(type)) || ''
+      const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined)
+      chunksRef.current = []
+      recorder.ondataavailable = (event) => {
+        if (event.data.size > 0) chunksRef.current.push(event.data)
+      }
+      recorder.onstop = () => {
+        const type = recorder.mimeType || (msg.type === 'video' ? 'video/webm' : 'audio/webm')
+        const blob = new Blob(chunksRef.current, { type })
+        setNewBlob(blob)
+        if (previewRef.current) URL.revokeObjectURL(previewRef.current)
+        previewRef.current = URL.createObjectURL(blob)
+        setPreviewUrl(previewRef.current)
+        stopStream()
+        setRecording(false)
+      }
+      recorder.start()
+      recorderRef.current = recorder
+      setRecording(true)
+    } catch (err) {
+      resetNewRecording()
+      showToast('无法访问麦克风或摄像头：' + (err.message || err), 'error')
+    }
+  }
+
+  const stopRecording = () => {
+    if (recorderRef.current?.state === 'recording') recorderRef.current.stop()
+  }
 
   const submit = async () => {
     if (!form.title.trim() || !form.recipient.trim() || !form.content.trim()) {
@@ -222,10 +637,15 @@ function EditMessageModal({ msg, onClose, onDone }) {
     }
     setLoading(true)
     try {
-      const updated = await updateMessage(msg.id, form)
-      showToast('留声舱已更新', 'success')
+      const file = newBlob
+        ? new File([newBlob], `${msg.type}_${Date.now()}.webm`, {
+            type: newBlob.type || (msg.type === 'video' ? 'video/webm' : 'audio/webm')
+          })
+        : null
+      const updated = await updateMessage(msg.id, { ...form, file })
+      showToast(file ? '留声舱已更新，新录音已保存' : '留声舱已更新', 'success')
       onDone(updated)
-    } catch (e) { showToast(e, 'error') }
+    } catch (e) { showToast(String(e), 'error') }
     finally { setLoading(false) }
   }
 
@@ -235,6 +655,44 @@ function EditMessageModal({ msg, onClose, onDone }) {
         <h3 className="text-lg font-bold text-white">编辑留声舱</h3>
         <input value={form.title} onChange={e => set('title', e.target.value)} placeholder="标题"
           className="w-full bg-slate-800 text-white text-sm rounded-xl px-4 py-3 outline-none focus:ring-1 focus:ring-purple-500" />
+        {msg.type !== 'text' && (
+          <div className="rounded-2xl border border-slate-700 bg-slate-900/60 p-4 space-y-3">
+            <div className="space-y-2">
+              <p className="text-xs font-semibold text-slate-200">原录音</p>
+              {msg.has_file
+                ? <DecryptedMedia messageId={msg.id} type={msg.type} />
+                : <p className="text-xs text-red-400">原附件缺失</p>}
+            </div>
+            <div className="border-t border-slate-800 pt-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-xs font-semibold text-slate-200">重新录制</p>
+                  <p className="text-[10px] text-slate-500 mt-0.5">
+                    {newBlob ? '保存后替换原录音' : '不重录则保留原录音'}
+                  </p>
+                </div>
+                <button
+                  onClick={recording ? stopRecording : startRecording}
+                  className={`flex items-center space-x-1.5 px-3 py-2 rounded-xl text-xs font-bold active:scale-95 transition-all
+                    ${recording ? 'bg-red-600 text-white' : 'bg-purple-600 text-white'}`}
+                >
+                  {recording ? <Square size={13} /> : <Mic size={13} />}
+                  <span>{recording ? '停止' : newBlob ? '重录' : '开始'}</span>
+                </button>
+              </div>
+              {previewUrl && (
+                msg.type === 'audio'
+                  ? <audio src={previewUrl} controls className="w-full" />
+                  : <video src={previewUrl} controls playsInline className="w-full rounded-xl max-h-48 bg-black" />
+              )}
+              {newBlob && !recording && (
+                <button onClick={resetNewRecording} className="text-[10px] text-slate-400 hover:text-slate-200">
+                  放弃新录音，保留原录音
+                </button>
+              )}
+            </div>
+          </div>
+        )}
         <div className="grid grid-cols-2 gap-2">
           <input value={form.recipient} onChange={e => set('recipient', e.target.value)} placeholder="收件人"
             className="bg-slate-800 text-white text-sm rounded-xl px-4 py-3 outline-none focus:ring-1 focus:ring-purple-500" />
@@ -244,20 +702,23 @@ function EditMessageModal({ msg, onClose, onDone }) {
         <textarea value={form.content} onChange={e => set('content', e.target.value)} rows={5}
           className="w-full bg-slate-800 text-white text-sm rounded-xl px-4 py-3 outline-none focus:ring-1 focus:ring-purple-500 resize-none" />
         <div className="bg-slate-900/60 rounded-2xl p-4 border border-slate-800 space-y-3">
+          <p className="text-[10px] text-indigo-300 font-bold uppercase tracking-widest">送达方式</p>
           <select value={form.send_type} onChange={e => set('send_type', e.target.value)}
             className="w-full bg-slate-800 text-slate-200 text-xs rounded-xl px-4 py-3 outline-none">
             {SEND_TYPES.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
           {form.send_type === 'fixed_date' && (
-            <input type="date" value={form.send_time} onChange={e => set('send_time', e.target.value)}
-              className="w-full bg-slate-800 text-white text-xs rounded-xl px-4 py-3 outline-none" />
+            <DatePicker value={form.send_time} onChange={(value) => set('send_time', value)} />
           )}
           {form.send_type === 'death_delay' && (
             <select value={form.send_time} onChange={e => set('send_time', e.target.value)}
               className="w-full bg-slate-800 text-slate-200 text-xs rounded-xl px-4 py-3 outline-none">
-              {DELAY_OPTIONS.map(d => <option key={d} value={d}>离世 {d}</option>)}
+              {DELAY_OPTIONS.map(d => <option key={d} value={d}>确认后 {delayText(d)}</option>)}
             </select>
           )}
+          <p className="text-[10px] leading-relaxed text-slate-500">
+            安心送达：当你长期无法亲自确认时，由你指定的人完成确认后送出。当前版本只保存托付设置，不会自动发送。
+          </p>
         </div>
         <div className="flex space-x-3">
           <button onClick={submit} disabled={loading} className="flex-1 py-3.5 bg-purple-600 text-white font-bold rounded-2xl active:scale-95 transition-all disabled:opacity-50 text-sm">
