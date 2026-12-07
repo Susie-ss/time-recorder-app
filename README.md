@@ -159,7 +159,7 @@ GitHub Actions 会在 `main` 分支推送时构建 debug APK，自动写入录�
 - [ ] 断网时登录、上传、AI 发送显示可理解的错误，恢复网络后可重试
 - [ ] 浅色 / 深色 / 跟随系统切换后，弹窗与底部导航不遮挡按钮
 
-> 环境要求：Android SDK 36、JDK 17、Capacitor 8。
+> 环境要求：Android SDK 36、JDK 21、Capacitor 8。
 
 ---
 
