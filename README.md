@@ -24,12 +24,13 @@
 
 ```bash
 pnpm install
+cd server && npm install && cd ..   # 后端依赖（首次）
 
 # API + 前端一起启动（API 3002，前端 5173）
 npm run dev
 
 # 或分别启动
-node api/server.js
+node server.js
 pnpm --filter web dev
 ```
 
@@ -55,16 +56,19 @@ time-recorder-app/
 │       │   └── api/            # Axios 封装
 │       ├── test/               # 加密层单测
 │       └── capacitor.config.json
-├── api/
-│   ├── server.js               # 本地入口（3002）
-│   ├── src/
-│   │   ├── routes/             # auth / assets / messages / relatives / ai / heartbeat
-│   │   ├── store/              # Redis 或本地 JSON 适配器
-│   │   └── blob-store.js       # 附件存储（磁盘 / KV）
-│   └── test/                   # API 契约与清理任务测试
+├── server/                     # 后端实现（Express 应用、路由、存储）
+│   ├── app.js                  # Express app
+│   ├── routes/                 # auth / assets / messages / relatives / ai / heartbeat
+│   ├── store/                  # Redis 或本地 JSON 适配器
+│   └── blob-store.js           # 附件存储（磁盘 / KV）
+├── api/index.js                # 唯一 Serverless Function 入口（Vercel）
+├── server.js                   # 本地入口（3002）
+├── test/                       # API 契约与清理任务测试
 ├── data/db.json                # 本地 JSON 数据库
 └── .github/workflows/build-apk.yml
 ```
+
+后端代码刻意放在 `server/` 而不是 `api/`：Vercel Hobby 计划按 `/api` 下每个文件计一个 Serverless Function（上限 12 个），因此 `/api` 只保留 `index.js`，它再 `require('../server/app')`。
 
 同一套路由同时服务本地与 Vercel：设置 `REDIS_URL`（或 `STORAGE=redis`）时使用 Redis，否则使用本地 JSON 文件存储。附件在本地写入 `uploads/`，在 Redis 模式下写入 KV。
 

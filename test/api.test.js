@@ -13,7 +13,7 @@ process.env.STORAGE = 'file';
 process.env.AI_ALLOW_INSECURE = '1';
 
 const http = require('node:http');
-const app = require('../src/app');
+const app = require('../server/app');
 
 test('API contract: auth, asset isolation, messages, demo cleanup', async (t) => {
   const server = app.listen(0);

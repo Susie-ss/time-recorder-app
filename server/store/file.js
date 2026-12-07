@@ -5,7 +5,7 @@ const path = require('path');
 
 const DB_FILE = process.env.LOCAL_DB_FILE
   ? path.resolve(process.env.LOCAL_DB_FILE)
-  : path.resolve(__dirname, '../../../data/db.json');
+  : path.resolve(__dirname, '../../data/db.json');
 
 const emptyState = () => ({ kv: {}, zsets: {}, sets: {}, expires: {} });
 

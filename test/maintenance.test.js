@@ -11,14 +11,14 @@ process.env.LOCAL_DB_FILE = path.join(tmp, 'db.json');
 process.env.BLOB_DIR = path.join(tmp, 'uploads');
 process.env.STORAGE = 'file';
 
-const db = require('../src/db');
-const blobs = require('../src/blob-store');
+const db = require('../server/db');
+const blobs = require('../server/blob-store');
 const {
   DEMO_USERS_KEY,
   DEMO_TTL_MS,
   pruneExpiredDemoUsers,
   isExpiredDemo
-} = require('../src/maintenance');
+} = require('../server/maintenance');
 
 test('expired demo users are pruned with their assets and blobs', async (t) => {
   t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));

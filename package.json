@@ -2,10 +2,10 @@
   "name": "time-recorder-app",
   "private": true,
   "scripts": {
-    "dev": "concurrently \"node --watch api/server.js\" \"pnpm --filter web dev\"",
-    "start": "node api/server.js",
+    "dev": "concurrently \"node --watch server.js\" \"pnpm --filter web dev\"",
+    "start": "node server.js",
     "build": "pnpm --filter web build",
-    "test": "cd api && npm test && cd ../apps/web && npm test"
+    "test": "cd server && npm test && cd ../apps/web && npm test"
   },
   "devDependencies": {
     "concurrently": "^8.2.2"

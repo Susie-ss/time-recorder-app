@@ -9,7 +9,7 @@ const db = require('./db');
 const useKv = db.kind === 'redis' || process.env.BLOB_STORE === 'kv';
 const BLOB_DIR = process.env.BLOB_DIR
   ? path.resolve(process.env.BLOB_DIR)
-  : path.resolve(__dirname, '../../uploads');
+  : path.resolve(__dirname, '../uploads');
 
 const KV_PREFIX = 'file:';
 

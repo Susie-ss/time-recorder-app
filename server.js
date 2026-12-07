@@ -1,5 +1,5 @@
-const app = require('./src/app');
-const { startMaintenance } = require('./src/maintenance');
+const app = require('./server/app');
+const { startMaintenance } = require('./server/maintenance');
 
 const PORT = process.env.PORT || 3002;
 

@@ -7,14 +7,14 @@ NODE="$(command -v node)"
 echo "🕰️  启动时光留声机..."
 
 # Kill old processes if running
-pkill -f "time-recorder-app/api/server.js" 2>/dev/null || true
+pkill -f "time-recorder-app/server.js" 2>/dev/null || true
 pkill -f "time-recorder-app.*vite" 2>/dev/null || true
 sleep 1
 
 # Unified API (Redis when REDIS_URL is set, otherwise local JSON storage)
 echo "  ➜ 启动后端 API (port 3002)..."
 cd "$SCRIPT_DIR"
-$NODE api/server.js > /tmp/tr-api.log 2>&1 &
+$NODE server.js > /tmp/tr-api.log 2>&1 &
 API_PID=$!
 
 # Start Web
