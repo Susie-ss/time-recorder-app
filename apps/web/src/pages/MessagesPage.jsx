@@ -3,6 +3,7 @@ import { useStore } from '../store'
 import Modal from '../components/Modal'
 import DatePicker from '../components/DatePicker'
 import { fetchDecryptedMessageBlob, downloadDecryptedMessageFile } from '../lib/crypto'
+import { describeMediaError } from '../lib/media'
 import { Plus, FileText, Mic, Video, Trash2, Edit3, Square, Download, Play, Pause } from 'lucide-react'
 
 const TYPE_INFO = {
@@ -305,7 +306,7 @@ function AddMessageModal({ onClose }) {
       timerRef.current = setInterval(() => setSeconds((value) => value + 1), 1000)
     } catch (err) {
       resetMedia()
-      showToast('无法访问麦克风或摄像头：' + (err.message || err), 'error')
+      showToast(describeMediaError(err), 'error')
     }
   }
 
@@ -623,7 +624,7 @@ function EditMessageModal({ msg, onClose, onDone }) {
       setRecording(true)
     } catch (err) {
       resetNewRecording()
-      showToast('无法访问麦克风或摄像头：' + (err.message || err), 'error')
+      showToast(describeMediaError(err), 'error')
     }
   }
 

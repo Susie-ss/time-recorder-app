@@ -6,6 +6,7 @@ import { generateReply, requestPhotoAnimation } from '../lib/aiChat'
 import { getModelSettings, hasAnimation } from '../lib/modelSettings'
 import { fetchDecryptedBlob, fetchDecryptedChatBlob } from '../lib/crypto'
 import { compressImageFile } from '../lib/image'
+import { describeMediaError } from '../lib/media'
 import {
   Trash2, Send, Mic, Square, Play, Pause, Volume2, Sparkles, User, Database,
   Smartphone, Glasses, Smile, UserRound, Image as ImageIcon, Music, Video,
@@ -938,7 +939,7 @@ function ChatModal({ rel, onClose }) {
       }, 1000)
     } catch (err) {
       cleanupRecording()
-      showToast('无法访问麦克风：' + (err.message || err), 'error')
+      showToast(describeMediaError(err), 'error')
     }
   }
 
