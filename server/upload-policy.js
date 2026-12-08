@@ -6,8 +6,8 @@ const MAX_FILE_SIZE = 20 * 1024 * 1024;
 const ALLOWED_EXTS = new Set([
   '.jpg', '.jpeg', '.png', '.gif', '.webp', '.heic', '.bmp',
   '.pdf', '.doc', '.docx', '.txt', '.pages', '.rtf', '.csv', '.xls', '.xlsx', '.ppt', '.pptx',
-  '.mp3', '.wav', '.m4a', '.aac', '.ogg', '.webm',
-  '.mp4', '.mov', '.m4v',
+  '.mp3', '.wav', '.m4a', '.aac', '.ogg', '.webm', '.amr',
+  '.mp4', '.mov', '.m4v', '.3gp', '.3gpp',
   '.zip'
 ]);
 

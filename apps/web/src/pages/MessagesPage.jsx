@@ -5,7 +5,7 @@ import DatePicker from '../components/DatePicker'
 import FieldError from '../components/FieldError'
 import { ListSkeleton, ListError } from '../components/ListState'
 import { fetchDecryptedMessageBlob, downloadDecryptedMessageFile } from '../lib/crypto'
-import { describeMediaError } from '../lib/media'
+import { describeMediaError, openMediaStream } from '../lib/media'
 import { Plus, FileText, Mic, Video, Trash2, Edit3, Square, Download, Play, Pause } from 'lucide-react'
 
 const TYPE_INFO = {
@@ -237,6 +237,8 @@ function AddMessageModal({ onClose }) {
   const timerRef = useRef(null)
   const previewRef = useRef('')
   const titleRef = useRef()
+  const fallbackRef = useRef(null)
+  const fallbackFileRef = useRef(null)
   const set = (k, v) => {
     setForm(f => ({ ...f, [k]: v }))
     if (errors[k]) setErrors((current) => ({ ...current, [k]: '' }))
@@ -261,6 +263,7 @@ function AddMessageModal({ onClose }) {
     setSeconds(0)
     setMediaBlob(null)
     setPreviewUrl('')
+    fallbackFileRef.current = null
     setErrors((current) => (current.media ? { ...current, media: '' } : current))
     if (previewRef.current) {
       URL.revokeObjectURL(previewRef.current)
@@ -292,7 +295,7 @@ function AddMessageModal({ onClose }) {
       const constraints = form.type === 'video'
         ? { audio: true, video: { facingMode: 'user' } }
         : { audio: true }
-      const stream = await navigator.mediaDevices.getUserMedia(constraints)
+      const stream = await openMediaStream(constraints)
       streamRef.current = stream
       const candidates = form.type === 'video'
         ? ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4']
@@ -320,7 +323,10 @@ function AddMessageModal({ onClose }) {
       timerRef.current = setInterval(() => setSeconds((value) => value + 1), 1000)
     } catch (err) {
       resetMedia()
-      setErrors((current) => ({ ...current, media: describeMediaError(err) }))
+      setErrors((current) => ({
+        ...current,
+        media: describeMediaError(err, form.type === 'video' ? 'video' : 'audio')
+      }))
     }
   }
 
@@ -330,6 +336,24 @@ function AddMessageModal({ onClose }) {
 
   const discardRecording = () => {
     resetMedia()
+  }
+
+  const handleFallbackFile = (event) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    resetMedia()
+    fallbackFileRef.current = file
+    setMediaBlob(file)
+    const url = URL.createObjectURL(file)
+    previewRef.current = url
+    setPreviewUrl(url)
+    const probe = document.createElement(form.type === 'video' ? 'video' : 'audio')
+    probe.preload = 'metadata'
+    probe.onloadedmetadata = () => {
+      if (Number.isFinite(probe.duration)) setSeconds(Math.round(probe.duration))
+    }
+    probe.src = url
   }
 
   const submit = async () => {
@@ -351,14 +375,17 @@ function AddMessageModal({ onClose }) {
       const content = form.type === 'text'
         ? form.content
         : form.type === 'audio'
-          ? `[语音留声] 时长 ${seconds} 秒`
+          ? (seconds > 0 ? `[语音留声] 时长 ${seconds} 秒` : '[语音留声]')
           : '[视频留声]'
-      const extension = form.type === 'video' ? 'webm' : 'webm'
-      const file = mediaBlob
-        ? new File([mediaBlob], `${form.type}_${Date.now()}.${extension}`, {
+      const extFromType = (mime = '') => {
+        const sub = mime.split('/')[1]?.split(';')[0] || ''
+        return ({ 'x-m4a': 'm4a', quicktime: 'mov', '3gpp': '3gp', mpeg: 'mp3', 'x-wav': 'wav' })[sub] || sub || 'webm'
+      }
+      const file = fallbackFileRef.current || (mediaBlob
+        ? new File([mediaBlob], `${form.type}_${Date.now()}.${extFromType(mediaBlob.type)}`, {
             type: mediaBlob.type || (form.type === 'video' ? 'video/webm' : 'audio/webm')
           })
-        : null
+        : null)
       await addMessage({ ...form, content, file })
       showToast('留声舱已创建', 'success')
       handleClose()
@@ -420,6 +447,21 @@ function AddMessageModal({ onClose }) {
                 删除本次录制
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => fallbackRef.current?.click()}
+              className="inline-block py-1 text-xs font-semibold text-indigo-300 underline underline-offset-2"
+            >
+              {form.type === 'video' ? '打不开相机？改用系统相机录制' : '打不开麦克风？改用系统录音'}
+            </button>
+            <input
+              ref={fallbackRef}
+              type="file"
+              hidden
+              accept={form.type === 'video' ? 'video/*' : 'audio/*'}
+              capture={form.type === 'video' ? 'user' : undefined}
+              onChange={handleFallbackFile}
+            />
             <FieldError>{errors.media}</FieldError>
           </div>
         )}
@@ -600,6 +642,8 @@ function EditMessageModal({ msg, onClose, onDone }) {
   const chunksRef = useRef([])
   const previewRef = useRef('')
   const titleRef = useRef()
+  const fallbackRef = useRef(null)
+  const fallbackFileRef = useRef(null)
   const set = (k, v) => {
     setForm(f => ({ ...f, [k]: v }))
     if (errors[k]) setErrors((current) => ({ ...current, [k]: '' }))
@@ -622,6 +666,8 @@ function EditMessageModal({ msg, onClose, onDone }) {
     setRecording(false)
     setNewBlob(null)
     setPreviewUrl('')
+    fallbackFileRef.current = null
+    setErrors((current) => (current.media ? { ...current, media: '' } : current))
     if (previewRef.current) {
       URL.revokeObjectURL(previewRef.current)
       previewRef.current = ''
@@ -647,7 +693,7 @@ function EditMessageModal({ msg, onClose, onDone }) {
       const constraints = msg.type === 'video'
         ? { audio: true, video: { facingMode: 'user' } }
         : { audio: true }
-      const stream = await navigator.mediaDevices.getUserMedia(constraints)
+      const stream = await openMediaStream(constraints)
       streamRef.current = stream
       const candidates = msg.type === 'video'
         ? ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4']
@@ -657,6 +703,10 @@ function EditMessageModal({ msg, onClose, onDone }) {
       chunksRef.current = []
       recorder.ondataavailable = (event) => {
         if (event.data.size > 0) chunksRef.current.push(event.data)
+      }
+      recorder.onerror = () => {
+        resetNewRecording()
+        setErrors((current) => ({ ...current, media: '录制被系统中断了，请再点「开始」重试' }))
       }
       recorder.onstop = () => {
         const type = recorder.mimeType || (msg.type === 'video' ? 'video/webm' : 'audio/webm')
@@ -673,12 +723,27 @@ function EditMessageModal({ msg, onClose, onDone }) {
       setRecording(true)
     } catch (err) {
       resetNewRecording()
-      setErrors((current) => ({ ...current, media: describeMediaError(err) }))
+      setErrors((current) => ({
+        ...current,
+        media: describeMediaError(err, msg.type === 'video' ? 'video' : 'audio')
+      }))
     }
   }
 
   const stopRecording = () => {
     if (recorderRef.current?.state === 'recording') recorderRef.current.stop()
+  }
+
+  const handleFallbackFile = (event) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    resetNewRecording()
+    fallbackFileRef.current = file
+    setNewBlob(file)
+    const url = URL.createObjectURL(file)
+    previewRef.current = url
+    setPreviewUrl(url)
   }
 
   const submit = async () => {
@@ -693,11 +758,15 @@ function EditMessageModal({ msg, onClose, onDone }) {
     }
     setLoading(true)
     try {
-      const file = newBlob
-        ? new File([newBlob], `${msg.type}_${Date.now()}.webm`, {
+      const extFromType = (mime = '') => {
+        const sub = mime.split('/')[1]?.split(';')[0] || ''
+        return ({ 'x-m4a': 'm4a', quicktime: 'mov', '3gpp': '3gp', mpeg: 'mp3', 'x-wav': 'wav' })[sub] || sub || 'webm'
+      }
+      const file = fallbackFileRef.current || (newBlob
+        ? new File([newBlob], `${msg.type}_${Date.now()}.${extFromType(newBlob.type)}`, {
             type: newBlob.type || (msg.type === 'video' ? 'video/webm' : 'audio/webm')
           })
-        : null
+        : null)
       const updated = await updateMessage(msg.id, { ...form, file })
       showToast(file ? '留声舱已更新，新录音已保存' : '留声舱已更新', 'success')
       onDone(updated)
@@ -752,6 +821,21 @@ function EditMessageModal({ msg, onClose, onDone }) {
                   放弃新录音，保留原录音
                 </button>
               )}
+              <button
+                type="button"
+                onClick={() => fallbackRef.current?.click()}
+                className="inline-block py-1 text-xs font-semibold text-indigo-300 underline underline-offset-2"
+              >
+                {msg.type === 'video' ? '打不开相机？改用系统相机录制' : '打不开麦克风？改用系统录音'}
+              </button>
+              <input
+                ref={fallbackRef}
+                type="file"
+                hidden
+                accept={msg.type === 'video' ? 'video/*' : 'audio/*'}
+                capture={msg.type === 'video' ? 'user' : undefined}
+                onChange={handleFallbackFile}
+              />
               <FieldError>{errors.media}</FieldError>
             </div>
           </div>

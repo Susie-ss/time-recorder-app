@@ -7,7 +7,7 @@ import { generateReply, requestPhotoAnimation } from '../lib/aiChat'
 import { getModelSettings, hasAnimation } from '../lib/modelSettings'
 import { fetchDecryptedBlob, fetchDecryptedChatBlob } from '../lib/crypto'
 import { compressImageFile } from '../lib/image'
-import { describeMediaError } from '../lib/media'
+import { describeMediaError, openMediaStream } from '../lib/media'
 import { useBackHandler } from '../lib/backStack'
 import { ListSkeleton, ListError } from '../components/ListState'
 import {
@@ -956,7 +956,7 @@ function ChatModal({ rel, onClose }) {
     if (recording) return
     stopSpeech()
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      const stream = await openMediaStream({ audio: true })
       streamRef.current = stream
       const candidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4']
       const mimeType = candidates.find((type) => MediaRecorder.isTypeSupported?.(type)) || ''
@@ -965,6 +965,12 @@ function ChatModal({ rel, onClose }) {
       cancelledRef.current = false
       recorder.ondataavailable = (event) => {
         if (event.data.size > 0) chunksRef.current.push(event.data)
+      }
+      recorder.onerror = () => {
+        chunksRef.current = []
+        cancelledRef.current = true
+        cleanupRecording()
+        setHint('录音被系统中断了，再按一次麦克风重试')
       }
       recorder.onstop = () => {
         const type = recorder.mimeType || 'audio/webm'
@@ -990,7 +996,7 @@ function ChatModal({ rel, onClose }) {
       }, 1000)
     } catch (err) {
       cleanupRecording()
-      setHint(describeMediaError(err))
+      setHint(describeMediaError(err, 'audio'))
     }
   }
 
