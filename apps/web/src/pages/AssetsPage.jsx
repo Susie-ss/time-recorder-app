@@ -1,6 +1,8 @@
 import React, { useState, useRef, useEffect } from 'react'
 import { useStore } from '../store'
 import Modal from '../components/Modal'
+import FieldError from '../components/FieldError'
+import { ListSkeleton, ListError } from '../components/ListState'
 import { fetchDecryptedBlob, downloadEncryptedFile } from '../lib/crypto'
 import { Plus, FileText, Image, File, Trash2, Download } from 'lucide-react'
 
@@ -63,7 +65,7 @@ function EncryptedImage({ asset, className }) {
 }
 
 export default function AssetsPage() {
-  const { assets, addAsset, deleteAsset, showToast } = useStore()
+  const { assets, addAsset, deleteAsset, showToast, dataStatus, fetchAssets } = useStore()
   const [modal, setModal] = useState(null) // null | 'add' | { asset }
 
   const openDetail = (asset) => setModal({ asset })
@@ -90,13 +92,18 @@ export default function AssetsPage() {
         <h2 className="text-2xl font-bold text-slate-100">资产库</h2>
         <button
           onClick={() => setModal('add')}
-          className="w-8 h-8 bg-blue-600 text-white rounded-lg flex items-center justify-center shadow-lg hover:bg-blue-500 active:scale-95 transition-all"
+          aria-label="添加资产"
+          className="w-11 h-11 bg-blue-600 text-white rounded-xl flex items-center justify-center shadow-lg hover:bg-blue-500 active:scale-95 transition-all"
         >
           <Plus className="w-5 h-5" />
         </button>
       </div>
 
-      {assets.length === 0 ? (
+      {dataStatus.assets === 'loading' && assets.length === 0 ? (
+        <ListSkeleton rows={3} />
+      ) : dataStatus.assets === 'error' && assets.length === 0 ? (
+        <ListError onRetry={() => fetchAssets().catch(() => {})} />
+      ) : assets.length === 0 ? (
         <div className="text-center py-16 text-slate-500 text-sm">
           <File className="w-10 h-10 mx-auto mb-3 text-slate-600" />
           <p>点右上角的 +，添加第一项资产</p>
@@ -127,14 +134,16 @@ export default function AssetsPage() {
                         event.stopPropagation()
                         downloadEncryptedFile(`/api/assets/${asset.id}/file`, asset.file_name).catch((err) => showToast(String(err), 'error'))
                       }}
-                      className="text-slate-500 hover:text-green-400 transition-all shrink-0 p-1"
+                      aria-label="下载附件"
+                      className="text-slate-500 hover:text-green-400 transition-all shrink-0 p-2"
                     >
                       <Download className="w-4 h-4" />
                     </button>
                   )}
                   <button
                     onClick={(event) => { event.stopPropagation(); handleDelete(asset.id) }}
-                    className="text-slate-500 hover:text-red-400 transition-all shrink-0 p-1"
+                    aria-label="删除资产"
+                    className="text-slate-500 hover:text-red-400 transition-all shrink-0 p-2"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -158,13 +167,26 @@ function AddAssetModal({ onClose }) {
   const [form, setForm] = useState({ type: 'text', title: '', content: '', tags: '' })
   const [file, setFile] = useState(null)
   const [loading, setLoading] = useState(false)
+  const [errors, setErrors] = useState({})
   const fileRef = useRef()
+  const titleRef = useRef()
 
-  const set = (k, v) => setForm(f => ({ ...f, [k]: v }))
+  const set = (k, v) => {
+    setForm(f => ({ ...f, [k]: v }))
+    if (errors[k]) setErrors((current) => ({ ...current, [k]: '' }))
+  }
 
   const submit = async () => {
-    if (!form.title.trim()) { showToast('请填写标题', 'warning'); return }
-    if (form.type !== 'text' && !file) { showToast('请选择文件', 'warning'); return }
+    const next = {}
+    if (!form.title.trim()) next.title = '给这项资产起个名字'
+    if (form.type !== 'text' && !file) {
+      next.file = form.type === 'image' ? '选一张图片再保存' : '选一个文件再保存'
+    }
+    if (Object.keys(next).length) {
+      setErrors(next)
+      if (next.title) titleRef.current?.focus()
+      return
+    }
     setLoading(true)
     try {
       await addAsset({
@@ -176,7 +198,7 @@ function AddAssetModal({ onClose }) {
       })
       showToast('资产已添加', 'success')
       onClose()
-    } catch (e) { showToast(String(e), 'error') }
+    } catch (e) { setErrors((current) => ({ ...current, submit: String(e) })) }
     finally { setLoading(false) }
   }
 
@@ -193,6 +215,7 @@ function AddAssetModal({ onClose }) {
                 if (v !== form.type) {
                   setFile(null)
                   if (fileRef.current) fileRef.current.value = ''
+                  if (errors.file) setErrors((current) => ({ ...current, file: '' }))
                 }
                 set('type', v)
               }}
@@ -207,8 +230,11 @@ function AddAssetModal({ onClose }) {
         {/* Title */}
         <div>
           <label className="text-xs text-slate-400 font-medium mb-1.5 block">标题</label>
-          <input value={form.title} onChange={e => set('title', e.target.value)} placeholder="给这项资产起个名字"
+          <input ref={titleRef} value={form.title} onChange={e => set('title', e.target.value)} placeholder="给这项资产起个名字"
+            aria-invalid={!!errors.title}
+            aria-describedby={errors.title ? 'err-asset-title' : undefined}
             className="w-full bg-slate-800 text-white text-sm rounded-xl px-4 py-3 outline-none focus:ring-1 focus:ring-purple-500" />
+          <FieldError id="err-asset-title">{errors.title}</FieldError>
         </div>
         {/* Content */}
         {form.type === 'text' && (
@@ -219,16 +245,20 @@ function AddAssetModal({ onClose }) {
         {form.type !== 'text' && (
           <div>
             <input ref={fileRef} type="file" className="hidden"
-              accept={form.type === 'image' ? 'image/*' : '*'} onChange={e => setFile(e.target.files[0])} />
+              accept={form.type === 'image' ? 'image/*' : '*'} onChange={e => { setFile(e.target.files[0]); if (errors.file) setErrors((current) => ({ ...current, file: '' })) }} />
             <button onClick={() => fileRef.current.click()}
-              className="w-full py-3 border-2 border-dashed border-slate-700 rounded-xl text-sm text-slate-400 hover:border-purple-500/50 transition-all">
+              aria-describedby={errors.file ? 'err-asset-file' : undefined}
+              className={`w-full py-3 border-2 border-dashed rounded-xl text-sm transition-all
+                ${errors.file ? 'border-red-500/60 text-red-300' : 'border-slate-700 text-slate-400 hover:border-purple-500/50'}`}>
               {file ? `📎 ${file.name}` : '点击上传文件'}
             </button>
+            <FieldError id="err-asset-file">{errors.file}</FieldError>
           </div>
         )}
         {/* Tags */}
         <input value={form.tags} onChange={e => set('tags', e.target.value)} placeholder="标签（可选），用逗号分隔"
           className="w-full bg-slate-800 text-white text-sm rounded-xl px-4 py-3 outline-none focus:ring-1 focus:ring-purple-500" />
+        <FieldError className="mb-0">{errors.submit}</FieldError>
         <button onClick={submit} disabled={loading}
           className="w-full py-3.5 bg-purple-600 hover:bg-purple-500 text-white font-bold rounded-2xl active:scale-95 transition-all disabled:opacity-50">
           {loading ? '保存中…' : '保存'}

@@ -14,6 +14,13 @@ function encryptedTags(tags) {
   return list.filter(Boolean).map((tag) => encryptContent(tag))
 }
 
+let toastTimer = null
+
+const IDLE_STATUS = { assets: 'idle', messages: 'idle', relatives: 'idle' }
+const setStatus = (set, key, value) => set((state) => ({
+  dataStatus: { ...state.dataStatus, [key]: value }
+}))
+
 export const useStore = create((set, get) => ({
   user: null,
   token: getToken(),
@@ -22,6 +29,7 @@ export const useStore = create((set, get) => ({
   messagesTotal: 0,
   messagesHasMore: false,
   relatives: [],
+  dataStatus: IDLE_STATUS,
   toast: null,
 
   setAuth: (token, user) => {
@@ -39,7 +47,8 @@ export const useStore = create((set, get) => ({
       messages: [],
       messagesTotal: 0,
       messagesHasMore: false,
-      relatives: []
+      relatives: [],
+      dataStatus: IDLE_STATUS
     })
   },
 
@@ -56,13 +65,28 @@ export const useStore = create((set, get) => ({
   },
 
   showToast: (msg, type = 'success') => {
+    if (toastTimer) clearTimeout(toastTimer)
     set({ toast: { msg, type } })
-    setTimeout(() => set({ toast: null }), 2800)
+    toastTimer = setTimeout(() => {
+      toastTimer = null
+      set({ toast: null })
+    }, 3200)
   },
 
   fetchAssets: async () => {
-    const data = await api.get('/assets')
-    set({ assets: (data.assets || []).map(mapAsset) })
+    setStatus(set, 'assets', 'loading')
+    try {
+      const data = await api.get('/assets')
+      set((state) => ({
+        assets: (data.assets || []).map(mapAsset),
+        dataStatus: { ...state.dataStatus, assets: 'ready' }
+      }))
+    } catch (err) {
+      set((state) => ({
+        dataStatus: { ...state.dataStatus, assets: state.assets.length ? 'ready' : 'error' }
+      }))
+      throw err
+    }
   },
 
   addAsset: async ({ type, title, content = '', tags = [], file = null }) => {
@@ -100,13 +124,22 @@ export const useStore = create((set, get) => ({
   },
 
   fetchMessages: async () => {
-    const data = await api.get('/messages?limit=100&offset=0')
-    const rows = (data.messages || []).map(mapMessage)
-    set({
-      messages: rows,
-      messagesTotal: Number.isFinite(data.total) ? data.total : rows.length,
-      messagesHasMore: !!data.hasMore
-    })
+    setStatus(set, 'messages', 'loading')
+    try {
+      const data = await api.get('/messages?limit=100&offset=0')
+      const rows = (data.messages || []).map(mapMessage)
+      set((state) => ({
+        messages: rows,
+        messagesTotal: Number.isFinite(data.total) ? data.total : rows.length,
+        messagesHasMore: !!data.hasMore,
+        dataStatus: { ...state.dataStatus, messages: 'ready' }
+      }))
+    } catch (err) {
+      set((state) => ({
+        dataStatus: { ...state.dataStatus, messages: state.messages.length ? 'ready' : 'error' }
+      }))
+      throw err
+    }
   },
 
   addMessage: async ({ type, title, content = '', recipient, contact = '', send_type, send_time = '', file = null }) => {
@@ -155,8 +188,19 @@ export const useStore = create((set, get) => ({
   },
 
   fetchRelatives: async () => {
-    const data = await api.get('/relatives')
-    set({ relatives: (data.relatives || []).map(mapRelative) })
+    setStatus(set, 'relatives', 'loading')
+    try {
+      const data = await api.get('/relatives')
+      set((state) => ({
+        relatives: (data.relatives || []).map(mapRelative),
+        dataStatus: { ...state.dataStatus, relatives: 'ready' }
+      }))
+    } catch (err) {
+      set((state) => ({
+        dataStatus: { ...state.dataStatus, relatives: state.relatives.length ? 'ready' : 'error' }
+      }))
+      throw err
+    }
   },
 
   addRelative: async ({ name, relation, personality, memories = [], trained_assets = [] }) => {

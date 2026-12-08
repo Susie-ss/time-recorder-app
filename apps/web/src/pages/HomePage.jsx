@@ -65,6 +65,7 @@ export default function HomePage() {
       : '已报平安'
 
   const handleHeartbeat = async () => {
+    if (beating) return
     setBeating(true)
     try {
       await sendHeartbeat()
@@ -133,7 +134,8 @@ export default function HomePage() {
           </p>
           <button
             onClick={handleHeartbeat}
-            className={`px-14 py-4 text-white rounded-full font-bold shadow-lg shadow-blue-500/20 tracking-wide transition-all active:scale-95
+            disabled={beating}
+            className={`px-14 py-4 text-white rounded-full font-bold shadow-lg shadow-blue-500/20 tracking-wide transition-all active:scale-95 disabled:opacity-70
               ${beating
                 ? 'bg-gradient-to-r from-emerald-600 to-teal-600'
                 : 'bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500'}`}
@@ -160,7 +162,15 @@ export default function HomePage() {
               return (
                 <div
                   key={id}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => window.dispatchEvent(new CustomEvent('tr:switch-tab', { detail: tab }))}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault()
+                      window.dispatchEvent(new CustomEvent('tr:switch-tab', { detail: tab }))
+                    }
+                  }}
                   className={`glass-card p-4 rounded-2xl flex items-center space-x-4 border-l-4 ${c.border} shadow-sm cursor-pointer`}
                 >
                   <div className={`w-10 h-10 ${c.chip} rounded-full flex items-center justify-center border shrink-0`}>

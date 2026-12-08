@@ -1,6 +1,7 @@
-import React, { useState } from 'react'
+import React, { useRef, useState } from 'react'
 import { useStore } from '../store'
 import api from '../api/client'
+import FieldError from '../components/FieldError'
 import { deriveEncryptionKeys, setEncryptionKeys, randomDemoPassword } from '../lib/crypto'
 import { ShieldCheck } from 'lucide-react'
 
@@ -9,7 +10,11 @@ export default function AuthPage() {
   const [form, setForm] = useState({ name: '', email: '', password: '' })
   const [loading, setLoading] = useState(false)
   const [demoLoading, setDemoLoading] = useState(false)
-  const [error, setError] = useState('')
+  const [errors, setErrors] = useState({})
+  const [demoError, setDemoError] = useState('')
+  const nameRef = useRef()
+  const emailRef = useRef()
+  const passwordRef = useRef()
   const {
     setAuth,
     fetchAssets,
@@ -18,7 +23,10 @@ export default function AuthPage() {
     showToast
   } = useStore()
 
-  const set = (key, value) => setForm((current) => ({ ...current, [key]: value }))
+  const set = (key, value) => {
+    setForm((current) => ({ ...current, [key]: value }))
+    if (errors[key]) setErrors((current) => ({ ...current, [key]: '' }))
+  }
 
   const loadData = async () => {
     try {
@@ -30,19 +38,18 @@ export default function AuthPage() {
 
   const submit = async (event) => {
     event.preventDefault()
-    setError('')
-    if (!form.email.trim() || !form.password) {
-      setError('请填写邮箱和密码')
+    const next = {}
+    if (mode === 'register' && !form.name.trim()) next.name = '填一个姓名或称呼，自己认得就行'
+    if (!form.email.trim()) next.email = '填登录邮箱'
+    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) next.email = '邮箱格式不对，检查 @ 前后'
+    if (!form.password) next.password = '填密码'
+    else if (form.password.length < 6) next.password = '密码至少 6 位'
+    if (Object.keys(next).length) {
+      setErrors(next)
+      ;(next.name ? nameRef : next.email ? emailRef : passwordRef).current?.focus()
       return
     }
-    if (form.password.length < 6) {
-      setError('密码至少 6 位')
-      return
-    }
-    if (mode === 'register' && !form.name.trim()) {
-      setError('请填写你的姓名')
-      return
-    }
+    setErrors({})
 
     setLoading(true)
     try {
@@ -61,14 +68,14 @@ export default function AuthPage() {
       )
       await loadData()
     } catch (err) {
-      setError(String(err))
+      setErrors({ submit: String(err) })
     } finally {
       setLoading(false)
     }
   }
 
   const demoLogin = async () => {
-    setError('')
+    setDemoError('')
     setDemoLoading(true)
     try {
       const password = randomDemoPassword()
@@ -79,7 +86,7 @@ export default function AuthPage() {
       await loadData()
       showToast('这是独立的演示空间，退出后数据会自动清空', 'success')
     } catch (err) {
-      setError('演示账号进入失败：' + err)
+      setDemoError('演示账号进入失败：' + err)
     } finally {
       setDemoLoading(false)
     }
@@ -87,7 +94,8 @@ export default function AuthPage() {
 
   const switchMode = () => {
     setMode((current) => (current === 'login' ? 'register' : 'login'))
-    setError('')
+    setErrors({})
+    setDemoError('')
   }
 
   const busy = loading || demoLoading
@@ -107,32 +115,56 @@ export default function AuthPage() {
           </p>
         </div>
 
-        <form onSubmit={submit} className="space-y-4">
+        <form onSubmit={submit} className="space-y-4" noValidate>
           {mode === 'register' && (
+            <div>
+              <label htmlFor="auth-name" className="block text-xs text-slate-400 mb-1.5">姓名 / 称呼</label>
+              <input
+                id="auth-name"
+                ref={nameRef}
+                value={form.name}
+                onChange={(event) => set('name', event.target.value)}
+                placeholder="比如：小李"
+                autoComplete="name"
+                aria-invalid={!!errors.name}
+                aria-describedby={errors.name ? 'err-auth-name' : undefined}
+                className="w-full p-4 bg-slate-800 border-none rounded-2xl text-sm text-white focus:ring-1 focus:ring-blue-500 outline-none"
+              />
+              <FieldError id="err-auth-name">{errors.name}</FieldError>
+            </div>
+          )}
+          <div>
+            <label htmlFor="auth-email" className="block text-xs text-slate-400 mb-1.5">邮箱</label>
             <input
-              value={form.name}
-              onChange={(event) => set('name', event.target.value)}
-              placeholder="您的姓名/称呼"
-              autoComplete="name"
+              id="auth-email"
+              ref={emailRef}
+              type="email"
+              value={form.email}
+              onChange={(event) => set('email', event.target.value)}
+              placeholder="you@example.com"
+              autoComplete="email"
+              aria-invalid={!!errors.email}
+              aria-describedby={errors.email ? 'err-auth-email' : undefined}
               className="w-full p-4 bg-slate-800 border-none rounded-2xl text-sm text-white focus:ring-1 focus:ring-blue-500 outline-none"
             />
-          )}
-          <input
-            type="email"
-            value={form.email}
-            onChange={(event) => set('email', event.target.value)}
-            placeholder="邮箱地址"
-            autoComplete="email"
-            className="w-full p-4 bg-slate-800 border-none rounded-2xl text-sm text-white focus:ring-1 focus:ring-blue-500 outline-none"
-          />
-          <input
-            type="password"
-            value={form.password}
-            onChange={(event) => set('password', event.target.value)}
-            placeholder="密码（至少6位）"
-            autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-            className="w-full p-4 bg-slate-800 border-none rounded-2xl text-sm text-white focus:ring-1 focus:ring-blue-500 outline-none"
-          />
+            <FieldError id="err-auth-email">{errors.email}</FieldError>
+          </div>
+          <div>
+            <label htmlFor="auth-password" className="block text-xs text-slate-400 mb-1.5">密码</label>
+            <input
+              id="auth-password"
+              ref={passwordRef}
+              type="password"
+              value={form.password}
+              onChange={(event) => set('password', event.target.value)}
+              placeholder="至少 6 位"
+              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+              aria-invalid={!!errors.password}
+              aria-describedby={errors.password ? 'err-auth-password' : undefined}
+              className="w-full p-4 bg-slate-800 border-none rounded-2xl text-sm text-white focus:ring-1 focus:ring-blue-500 outline-none"
+            />
+            <FieldError id="err-auth-password">{errors.password}</FieldError>
+          </div>
 
           {mode === 'register' && (
             <div className="rounded-2xl border border-amber-800/30 bg-amber-950/20 p-4 flex items-start space-x-2">
@@ -143,7 +175,7 @@ export default function AuthPage() {
             </div>
           )}
 
-          {error && <p className="text-red-400 text-xs text-center">{error}</p>}
+          <FieldError>{errors.submit}</FieldError>
 
           <button
             type="submit"
@@ -162,6 +194,7 @@ export default function AuthPage() {
             >
               {demoLoading ? '正在准备演示…' : '不注册，先看看演示'}
             </button>
+            <FieldError>{demoError}</FieldError>
           </div>
 
           <div className="text-center">

@@ -1,12 +1,15 @@
 import React, { useState, useEffect, useRef } from 'react'
 import { useStore } from '../store'
 import Modal from '../components/Modal'
+import FieldError from '../components/FieldError'
 import { getAIResponse } from '../lib/ai'
 import { generateReply, requestPhotoAnimation } from '../lib/aiChat'
 import { getModelSettings, hasAnimation } from '../lib/modelSettings'
 import { fetchDecryptedBlob, fetchDecryptedChatBlob } from '../lib/crypto'
 import { compressImageFile } from '../lib/image'
 import { describeMediaError } from '../lib/media'
+import { useBackHandler } from '../lib/backStack'
+import { ListSkeleton, ListError } from '../components/ListState'
 import {
   Trash2, Send, Mic, Square, Play, Pause, Volume2, Sparkles, User, Database,
   Smartphone, Glasses, Smile, UserRound, Image as ImageIcon, Music, Video,
@@ -79,7 +82,7 @@ function kindLabel(kind) {
 }
 
 export default function RelativesPage() {
-  const { relatives, deleteRelative, showToast } = useStore()
+  const { relatives, deleteRelative, showToast, dataStatus, fetchRelatives } = useStore()
   const [modal, setModal] = useState(null) // null | 'add' | { type:'chat'|'materials', relId }
   const [demo, setDemo] = useState(null) // null | { type:'hologram'|'vr', relId }
 
@@ -100,13 +103,17 @@ export default function RelativesPage() {
         <h2 className="text-2xl font-bold text-slate-100">陪伴</h2>
         <button
           onClick={() => setModal('add')}
-          className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white rounded-lg transition-all active:scale-95"
+          className="min-h-11 px-4 bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white rounded-lg transition-all active:scale-95"
         >
           添加
         </button>
       </div>
 
-      {relatives.length === 0 ? (
+      {dataStatus.relatives === 'loading' && relatives.length === 0 ? (
+        <ListSkeleton rows={2} />
+      ) : dataStatus.relatives === 'error' && relatives.length === 0 ? (
+        <ListError onRetry={() => fetchRelatives().catch(() => {})} />
+      ) : relatives.length === 0 ? (
         <div className="text-center py-16 text-slate-500 text-sm">
           <Sparkles className="w-10 h-10 mx-auto mb-3 text-slate-600" />
           <p>添加一位想念的人，和 TA 说说话</p>
@@ -130,7 +137,7 @@ export default function RelativesPage() {
                 <button
                   onClick={() => handleDelete(rel.id)}
                   aria-label="删除"
-                  className="absolute top-3 right-3 text-slate-600 hover:text-red-400 opacity-60 transition-opacity z-10 p-1"
+                  className="absolute top-2 right-2 w-9 h-9 flex items-center justify-center text-slate-600 hover:text-red-400 opacity-60 transition-opacity z-10"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
@@ -147,7 +154,7 @@ export default function RelativesPage() {
                   </div>
                   <button
                     onClick={() => setModal({ type: 'chat', relId: rel.id })}
-                    className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-xs font-bold text-white rounded-xl transition-all active:scale-95 shrink-0 ml-2"
+                    className="min-h-11 px-4 bg-indigo-600 hover:bg-indigo-500 text-xs font-bold text-white rounded-xl transition-all active:scale-95 shrink-0 ml-2"
                   >
                     说说话
                   </button>
@@ -169,21 +176,21 @@ export default function RelativesPage() {
                 <div className="grid grid-cols-3 gap-2 pt-2">
                   <button
                     onClick={() => setModal({ type: 'materials', relId: rel.id })}
-                    className="py-2.5 bg-slate-800 hover:bg-slate-700 rounded-xl flex items-center justify-center space-x-1.5 text-[11px] font-semibold text-slate-200 border border-slate-700/50 active:scale-95 transition-all"
+                    className="min-h-11 py-2.5 bg-slate-800 hover:bg-slate-700 rounded-xl flex items-center justify-center space-x-1.5 text-[11px] font-semibold text-slate-200 border border-slate-700/50 active:scale-95 transition-all"
                   >
                     <Upload className="w-3.5 h-3.5 text-emerald-400" />
                     <span>资料</span>
                   </button>
                   <button
                     onClick={() => setDemo({ type: 'hologram', relId: rel.id })}
-                    className="py-2.5 bg-slate-800 hover:bg-slate-700 rounded-xl flex items-center justify-center space-x-1.5 text-[11px] font-semibold text-slate-200 border border-slate-700/50 active:scale-95 transition-all"
+                    className="min-h-11 py-2.5 bg-slate-800 hover:bg-slate-700 rounded-xl flex items-center justify-center space-x-1.5 text-[11px] font-semibold text-slate-200 border border-slate-700/50 active:scale-95 transition-all"
                   >
                     <Smartphone className="w-3.5 h-3.5 text-blue-400" />
                     <span>全息</span>
                   </button>
                   <button
                     onClick={() => setDemo({ type: 'vr', relId: rel.id })}
-                    className="py-2.5 bg-slate-800 hover:bg-slate-700 rounded-xl flex items-center justify-center space-x-1.5 text-[11px] font-semibold text-slate-200 border border-slate-700/50 active:scale-95 transition-all"
+                    className="min-h-11 py-2.5 bg-slate-800 hover:bg-slate-700 rounded-xl flex items-center justify-center space-x-1.5 text-[11px] font-semibold text-slate-200 border border-slate-700/50 active:scale-95 transition-all"
                   >
                     <Glasses className="w-3.5 h-3.5 text-purple-400" />
                     <span>VR</span>
@@ -205,6 +212,7 @@ export default function RelativesPage() {
 }
 
 function HologramDemo({ rel, onClose }) {
+  useBackHandler(onClose)
   const photo = (rel.materials || []).find((material) => material.kind === 'photo')
   const url = useDecryptedUrl(photo)
 
@@ -212,7 +220,7 @@ function HologramDemo({ rel, onClose }) {
     <div id="hologram-screen" className="fixed inset-0 bg-black z-50 flex flex-col items-center justify-center overflow-hidden">
       <button
         onClick={onClose}
-        className="absolute top-6 left-6 px-4 py-2 bg-slate-800/80 text-slate-200 rounded-full text-xs font-semibold z-50 border border-slate-700"
+        className="absolute top-6 left-6 min-h-11 px-5 bg-slate-800/80 text-slate-200 rounded-full text-xs font-semibold z-50 border border-slate-700 active:scale-95 transition-transform"
       >
         退出投影
       </button>
@@ -238,6 +246,7 @@ function HologramDemo({ rel, onClose }) {
 }
 
 function VRDemo({ rel, onClose }) {
+  useBackHandler(onClose)
   const photo = (rel.materials || []).find((material) => material.kind === 'photo')
   const url = useDecryptedUrl(photo)
 
@@ -245,7 +254,7 @@ function VRDemo({ rel, onClose }) {
     <div id="vr-screen" className="fixed inset-0 bg-black z-50 flex items-center justify-center">
       <button
         onClick={onClose}
-        className="absolute top-6 left-6 px-4 py-2 bg-slate-800 text-slate-200 rounded-full text-xs font-semibold z-50"
+        className="absolute top-6 left-6 min-h-11 px-5 bg-slate-800 text-slate-200 rounded-full text-xs font-semibold z-50 active:scale-95 transition-transform"
       >
         返回
       </button>
@@ -337,8 +346,13 @@ function AddRelativeModal({ onClose }) {
   const [loading, setLoading] = useState(false)
   const [progress, setProgress] = useState('')
   const [previewUrl, setPhotoPreviewUrl] = useState('')
+  const [errors, setErrors] = useState({})
+  const nameRef = useRef()
   const existing = useExistingContent()
-  const set = (key, value) => setForm((current) => ({ ...current, [key]: value }))
+  const set = (key, value) => {
+    setForm((current) => ({ ...current, [key]: value }))
+    if (errors[key]) setErrors((current) => ({ ...current, [key]: '' }))
+  }
   const PERSONALITIES = ['温暖慈爱', '幽默风趣', '睿智稳重', '严肃认真']
 
   useEffect(() => {
@@ -361,17 +375,30 @@ function AddRelativeModal({ onClose }) {
 
   const addRefFiles = (files) => {
     const accepted = []
+    const rejected = []
     for (const file of files) {
-      if (!fileKind(file)) { showToast(`不支持的文件：${file.name}`, 'warning'); continue }
+      if (!fileKind(file)) { rejected.push(file.name); continue }
       accepted.push(file)
+    }
+    if (rejected.length) {
+      setErrors((current) => ({ ...current, files: `这些文件不支持，只能传图片、音频或视频：${rejected.join('、')}` }))
+    } else if (errors.files) {
+      setErrors((current) => ({ ...current, files: '' }))
     }
     if (accepted.length) setRefFiles((current) => [...current, ...accepted])
   }
 
   const submit = async () => {
-    if (!form.name.trim() || !form.relation.trim()) { showToast('称呼和关系都要填', 'warning'); return }
+    const next = {}
+    if (!form.name.trim()) next.name = '写一个称呼，比如“爸爸”'
+    if (!form.relation.trim()) next.relation = '写清关系，比如“父亲”'
+    if (!form.personality.trim()) next.personality = '点一个性格词，或自己写一句'
+    if (Object.keys(next).length) {
+      setErrors(next)
+      nameRef.current?.focus()
+      return
+    }
     const personality = form.personality.trim()
-    if (!personality) { showToast('写一句 TA 的性格特点', 'warning'); return }
 
     setLoading(true)
     let rel
@@ -380,7 +407,7 @@ function AddRelativeModal({ onClose }) {
       const memories = form.memories.split('\n').map((line) => line.trim()).filter(Boolean)
       rel = await addRelative({ name: form.name.trim(), relation: form.relation.trim(), personality, memories })
     } catch (e) {
-      showToast(e, 'error')
+      setErrors((current) => ({ ...current, submit: String(e) }))
       setLoading(false)
       return
     }
@@ -414,10 +441,22 @@ function AddRelativeModal({ onClose }) {
       <div className="space-y-4">
         <h3 className="text-lg font-bold text-white">添加一位想念的人</h3>
         <div className="grid grid-cols-2 gap-2">
-          <input value={form.name} onChange={(event) => set('name', event.target.value)} placeholder="称呼 *"
-            className="bg-slate-800 text-white text-sm rounded-xl px-4 py-3 outline-none focus:ring-1 focus:ring-amber-500" />
-          <input value={form.relation} onChange={(event) => set('relation', event.target.value)} placeholder="关系（如：父亲、老友）*"
-            className="bg-slate-800 text-white text-sm rounded-xl px-4 py-3 outline-none focus:ring-1 focus:ring-amber-500" />
+          <div>
+            <input ref={nameRef} value={form.name} onChange={(event) => set('name', event.target.value)} placeholder="称呼 *"
+              aria-label="称呼"
+              aria-invalid={!!errors.name}
+              aria-describedby={errors.name ? 'err-relative-name' : undefined}
+              className="w-full bg-slate-800 text-white text-sm rounded-xl px-4 py-3 outline-none focus:ring-1 focus:ring-amber-500" />
+            <FieldError id="err-relative-name">{errors.name}</FieldError>
+          </div>
+          <div>
+            <input value={form.relation} onChange={(event) => set('relation', event.target.value)} placeholder="关系（如：父亲、老友）*"
+              aria-label="关系"
+              aria-invalid={!!errors.relation}
+              aria-describedby={errors.relation ? 'err-relative-relation' : undefined}
+              className="w-full bg-slate-800 text-white text-sm rounded-xl px-4 py-3 outline-none focus:ring-1 focus:ring-amber-500" />
+            <FieldError id="err-relative-relation">{errors.relation}</FieldError>
+          </div>
         </div>
 
         <div>
@@ -433,7 +472,11 @@ function AddRelativeModal({ onClose }) {
           </div>
           <input value={form.personality} onChange={(event) => set('personality', event.target.value)}
             placeholder="也可以自己写，如：爱唠叨、总护着我、说话慢悠悠"
+            aria-label="性格特点"
+            aria-invalid={!!errors.personality}
+            aria-describedby={errors.personality ? 'err-relative-personality' : undefined}
             className="w-full bg-slate-800 text-white text-sm rounded-xl px-4 py-3 outline-none focus:ring-1 focus:ring-amber-500" />
+          <FieldError id="err-relative-personality">{errors.personality}</FieldError>
           <p className="text-[10px] text-slate-500 mt-1">点上面的词快速填入，之后还能改。</p>
         </div>
 
@@ -476,6 +519,7 @@ function AddRelativeModal({ onClose }) {
               ))}
             </div>
           )}
+          <FieldError>{errors.files}</FieldError>
 
           <button type="button" onClick={() => setShowPicker((current) => !current)}
             className="flex items-center gap-1.5 text-[11px] text-indigo-400 hover:text-indigo-300">
@@ -487,6 +531,7 @@ function AddRelativeModal({ onClose }) {
           )}
         </div>
 
+        <FieldError className="mb-0">{errors.submit}</FieldError>
         <button onClick={submit} disabled={loading}
           className="w-full py-3.5 bg-amber-600 hover:bg-amber-500 text-white font-bold rounded-2xl active:scale-95 transition-all disabled:opacity-50">
           {loading ? (progress || '添加中…') : '添加'}
@@ -757,12 +802,13 @@ function ChatVoiceBubble({ relativeId, message }) {
     <div className={`max-w-[78%] rounded-2xl rounded-br-sm px-4 py-2.5 text-sm bg-indigo-600 text-white ${message.pending ? 'opacity-60' : ''}`}>
       <div className="flex items-center gap-2">
         <button onClick={toggle} disabled={message.pending || status === 'loading'}
-          className="w-8 h-8 bg-white/15 hover:bg-white/25 rounded-full flex items-center justify-center active:scale-95 transition-all disabled:opacity-50">
+          aria-label={status === 'playing' ? '暂停语音' : '播放语音'}
+          className="w-10 h-10 bg-white/15 hover:bg-white/25 rounded-full flex items-center justify-center active:scale-95 transition-all disabled:opacity-50">
           {status === 'playing'
-            ? <Pause size={14} />
+            ? <Pause size={16} />
             : status === 'loading'
               ? <span className="text-[10px]">…</span>
-              : <Play size={14} />}
+              : <Play size={16} />}
         </button>
         <span className="flex items-end gap-0.5 h-4">
           <span className="w-0.5 h-2 bg-indigo-200/80 rounded-full" />
@@ -783,9 +829,9 @@ function AIVoiceBubble({ message, speaking, onSpeak }) {
   return (
     <div className="max-w-[78%] glass-card border border-slate-800 rounded-2xl rounded-bl-sm px-4 py-2.5">
       <div className="flex items-center gap-2">
-        <button onClick={onSpeak}
-          className="w-8 h-8 bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-200 rounded-full flex items-center justify-center active:scale-95 transition-all border border-indigo-500/20">
-          {speaking ? <Pause size={14} /> : <Volume2 size={14} />}
+        <button onClick={onSpeak} aria-label={speaking ? '暂停朗读' : '朗读这条回复'}
+          className="w-10 h-10 bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-200 rounded-full flex items-center justify-center active:scale-95 transition-all border border-indigo-500/20">
+          {speaking ? <Pause size={16} /> : <Volume2 size={16} />}
         </button>
         <span className="flex items-end gap-0.5 h-4">
           <span className="w-0.5 h-2 bg-indigo-300/70 rounded-full" />
@@ -815,6 +861,7 @@ function ChatModal({ rel, onClose }) {
   const [recording, setRecording] = useState(false)
   const [seconds, setSeconds] = useState(0)
   const [speakingId, setSpeakingId] = useState(null)
+  const [hint, setHint] = useState('')
   const [settings] = useState(getModelSettings)
   const endRef = useRef()
   const recorderRef = useRef(null)
@@ -869,15 +916,19 @@ function ChatModal({ rel, onClose }) {
     const history = messages.filter((message) => !message.pending).slice(-12)
     try {
       const result = await generateReply(rel, history, text)
+      setHint(result.online
+        ? ''
+        : '当前是「本机模板」模式，这条回复是提前写好的。到设置里换「免费在线」就能按你说的话回复。')
       return result.text
     } catch {
-      showToast('在线模型没有回应，已改用本机回复', 'warning')
+      setHint('在线模型没连上，这条回复来自本机提前写好的句子。稍后重发可以再试。')
       return getAIResponse(rel, text)
     }
   }
 
   const sendVoice = async (blob, duration) => {
     const optimistic = { id: `local-${Date.now()}`, role: 'user', type: 'voice', content: '', duration, pending: true }
+    setHint('')
     setMessages((current) => [...current, optimistic])
     setLoading(true)
     try {
@@ -891,7 +942,7 @@ function ChatModal({ rel, onClose }) {
       ])
     } catch (err) {
       setMessages((current) => current.filter((message) => message.id !== optimistic.id))
-      showToast('语音发送失败：' + err, 'error')
+      setHint('语音发送失败：' + err + '，可以再按一次重发。')
     } finally {
       setLoading(false)
     }
@@ -939,7 +990,7 @@ function ChatModal({ rel, onClose }) {
       }, 1000)
     } catch (err) {
       cleanupRecording()
-      showToast(describeMediaError(err), 'error')
+      setHint(describeMediaError(err))
     }
   }
 
@@ -965,6 +1016,7 @@ function ChatModal({ rel, onClose }) {
     if (!text || loading || recording) return
     const optimistic = { id: `local-${Date.now()}`, role: 'user', type: 'text', content: text }
     setInput('')
+    setHint('')
     setMessages((current) => [...current, optimistic])
     setLoading(true)
     try {
@@ -977,7 +1029,8 @@ function ChatModal({ rel, onClose }) {
       ])
     } catch (err) {
       setMessages((current) => current.filter((message) => message.id !== optimistic.id))
-      showToast('发送失败：' + err, 'error')
+      setInput((current) => current || text)
+      setHint('发送失败：' + err + '，可以再按一次发送。')
     } finally {
       setLoading(false)
     }
@@ -1017,8 +1070,8 @@ function ChatModal({ rel, onClose }) {
 
   return (
     <Modal onClose={handleClose} fullscreen>
-      <div className="flex flex-col h-full" style={{ height: 'calc(100vh - 48px)' }}>
-        <div className="flex items-center space-x-3 pb-4 border-b border-slate-800 mb-4 flex-shrink-0">
+      <div className="flex flex-col h-full">
+        <div className="flex items-center space-x-3 pb-4 border-b border-slate-800 mb-4 flex-shrink-0 pr-10">
           <RelativeAvatar rel={rel} size="w-10 h-10 rounded-2xl" iconSize="w-5 h-5" />
           <div>
             <p className="font-bold text-slate-200">{rel.name}</p>
@@ -1074,6 +1127,11 @@ function ChatModal({ rel, onClose }) {
         </div>
 
         <div className="pt-3 border-t border-slate-800 flex-shrink-0">
+          {hint && (
+            <p role="status" className="text-[10px] leading-relaxed text-amber-300/90 bg-amber-950/20 border border-amber-900/30 rounded-xl px-3 py-2 mb-2">
+              {hint}
+            </p>
+          )}
           {recording ? (
             <div className="flex items-center justify-between bg-red-950/30 border border-red-900/30 rounded-2xl px-4 py-3">
               <div className="flex items-center space-x-2 text-red-300">
@@ -1094,14 +1152,20 @@ function ChatModal({ rel, onClose }) {
           ) : (
             <div className="flex space-x-2">
               <button onClick={startRecording} disabled={loading}
+                aria-label="开始录音"
                 className="w-11 h-11 bg-slate-800 hover:bg-slate-700 rounded-2xl flex items-center justify-center text-slate-300 active:scale-90 transition-all disabled:opacity-40 flex-shrink-0">
                 <Mic size={17} />
               </button>
               <input value={input} onChange={(event) => setInput(event.target.value)}
-                onKeyDown={(event) => event.key === 'Enter' && !event.shiftKey && send()}
+                onKeyDown={(event) => {
+                  if (event.nativeEvent.isComposing) return
+                  if (event.key === 'Enter' && !event.shiftKey) send()
+                }}
                 placeholder={`和 ${rel.name} 说点什么…`}
+                aria-label="聊天输入框"
                 className="flex-1 bg-slate-800 text-white text-sm rounded-2xl px-4 py-3 outline-none focus:ring-1 focus:ring-indigo-500" />
               <button onClick={send} disabled={loading || !input.trim()}
+                aria-label="发送"
                 className="w-11 h-11 bg-indigo-600 hover:bg-indigo-500 rounded-2xl flex items-center justify-center text-white active:scale-90 transition-all disabled:opacity-40 flex-shrink-0">
                 <Send size={17} />
               </button>

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { useStore } from '../store'
 import api from '../api/client'
+import FieldError from '../components/FieldError'
 import { encryptContent, decryptContent } from '../lib/crypto'
 import { LogOut, Pencil, Check, X, Camera } from 'lucide-react'
 
@@ -32,7 +33,11 @@ export default function ProfilePage() {
   const [saving, setSaving] = useState(false)
   const [avatarUrl, setAvatarUrl] = useState('')
   const [avatarSaving, setAvatarSaving] = useState(false)
+  const [nameError, setNameError] = useState('')
+  const [avatarError, setAvatarError] = useState('')
+  const [confirmLogout, setConfirmLogout] = useState(false)
   const fileRef = useRef()
+  const nameRef = useRef()
 
   useEffect(() => {
     if (!user?.avatar) {
@@ -48,12 +53,14 @@ export default function ProfilePage() {
 
   const startEdit = () => {
     setName(user?.name || '')
+    setNameError('')
     setEditing(true)
   }
 
   const saveName = async () => {
     if (!name.trim()) {
-      showToast('昵称不能为空', 'warning')
+      setNameError('昵称不能空着，写一个称呼')
+      nameRef.current?.focus()
       return
     }
     setSaving(true)
@@ -66,7 +73,7 @@ export default function ProfilePage() {
       showToast('昵称已更新', 'success')
       setEditing(false)
     } catch (err) {
-      showToast('保存失败：' + err, 'error')
+      setNameError('保存失败：' + err)
     } finally {
       setSaving(false)
     }
@@ -78,12 +85,13 @@ export default function ProfilePage() {
     const file = event.target.files?.[0]
     event.target.value = ''
     if (!file) return
+    setAvatarError('')
     if (!file.type.startsWith('image/')) {
-      showToast('请选择图片文件', 'warning')
+      setAvatarError('只能选图片文件')
       return
     }
     if (file.size > 8 * 1024 * 1024) {
-      showToast('图片不要超过 8MB', 'warning')
+      setAvatarError('图片不要超过 8MB')
       return
     }
     setAvatarSaving(true)
@@ -98,7 +106,7 @@ export default function ProfilePage() {
       setAvatarUrl(dataUrl)
       showToast('头像已更新', 'success')
     } catch (err) {
-      showToast('头像更新失败：' + err, 'error')
+      setAvatarError('头像更新失败：' + err)
     } finally {
       setAvatarSaving(false)
     }
@@ -123,26 +131,33 @@ export default function ProfilePage() {
             disabled={avatarSaving}
             aria-label="更换头像"
             title="更换头像"
-            className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-slate-700 border border-slate-600 text-slate-200 flex items-center justify-center active:scale-90 transition-all disabled:opacity-50"
+            className="absolute -bottom-1.5 -right-1.5 w-8 h-8 rounded-full bg-slate-700 border border-slate-600 text-slate-200 flex items-center justify-center active:scale-90 transition-all disabled:opacity-50"
           >
-            {avatarSaving ? <span className="text-[8px]">…</span> : <Camera className="w-3 h-3" />}
+            {avatarSaving ? <span className="text-[8px]">…</span> : <Camera className="w-4 h-4" />}
           </button>
           <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={handleAvatarFile} />
         </div>
         <div className="min-w-0 flex-1">
           {editing ? (
-            <div className="flex items-center space-x-2">
-              <input
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                className="min-w-0 flex-1 p-2 bg-slate-800 border-none rounded-xl text-sm text-white outline-none focus:ring-1 focus:ring-blue-500"
-              />
-              <button onClick={saveName} disabled={saving} className="p-1.5 text-emerald-400">
-                <Check className="w-4 h-4" />
-              </button>
-              <button onClick={() => setEditing(false)} className="p-1.5 text-slate-400">
-                <X className="w-4 h-4" />
-              </button>
+            <div>
+              <div className="flex items-center space-x-2">
+                <input
+                  ref={nameRef}
+                  value={name}
+                  onChange={(event) => { setName(event.target.value); if (nameError) setNameError('') }}
+                  aria-label="昵称"
+                  aria-invalid={!!nameError}
+                  aria-describedby={nameError ? 'err-profile-name' : undefined}
+                  className="min-w-0 flex-1 p-2 bg-slate-800 border-none rounded-xl text-sm text-white outline-none focus:ring-1 focus:ring-blue-500"
+                />
+                <button onClick={saveName} disabled={saving} aria-label="保存昵称" className="p-1.5 text-emerald-400 disabled:opacity-50">
+                  <Check className="w-4 h-4" />
+                </button>
+                <button onClick={() => { setEditing(false); setNameError('') }} aria-label="取消修改" className="p-1.5 text-slate-400">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <FieldError id="err-profile-name">{nameError}</FieldError>
             </div>
           ) : (
             <div className="flex items-center space-x-2">
@@ -155,6 +170,7 @@ export default function ProfilePage() {
           <p className="text-xs text-slate-400 truncate mt-0.5">账号: {user?.email}</p>
         </div>
       </div>
+      <FieldError className="-mt-4">{avatarError}</FieldError>
 
       <div className="space-y-3">
         <div className="glass-card p-4 rounded-2xl flex justify-between items-center border border-slate-800 shadow-sm">
@@ -190,16 +206,40 @@ export default function ProfilePage() {
       <div className="glass-card p-4 rounded-2xl border border-slate-800 shadow-sm space-y-1.5">
         <p className="text-xs font-bold text-slate-300">隐私边界说明</p>
         <p className="text-[11px] text-slate-400 leading-relaxed">
-          正文、标题、标签、聊天内容、头像和附件都在你的设备上加密后再上传，陪伴回复也在本机生成。服务器仍能看到文件名、大小、类型、创建时间、账号邮箱这类必要信息，但看不到内容。
+          正文、标题、标签、聊天内容、头像和附件都在你的设备上加密后再上传。陪伴回复按设置而定：免费在线或自定义模型会先把对话发给对应服务，本机模板则完全在设备内生成。服务器仍能看到文件名、大小、类型、创建时间、账号邮箱这类必要信息，但看不到内容。
         </p>
       </div>
 
-      <button
-        onClick={() => logout()}
-        className="w-full py-4 bg-slate-800/50 hover:bg-red-950/20 text-red-400 border border-red-900/20 rounded-2xl font-bold active:scale-95 transition-all"
-      >
-        退出登录
-      </button>
+      {confirmLogout ? (
+        <div className="rounded-2xl border border-red-900/30 bg-red-950/20 p-4 space-y-3">
+          <p className="text-xs text-red-300 leading-relaxed">
+            {user?.is_demo
+              ? '退出后演示空间的数据会被清空，之后也无法再看到这些内容。确定退出吗？'
+              : '退出后需要重新输入邮箱和密码才能看到加密内容。确定退出吗？'}
+          </p>
+          <div className="flex space-x-2">
+            <button
+              onClick={() => setConfirmLogout(false)}
+              className="flex-1 min-h-11 rounded-xl bg-slate-800 text-slate-300 text-xs font-bold active:scale-95 transition-all"
+            >
+              再想想
+            </button>
+            <button
+              onClick={() => logout()}
+              className="flex-1 min-h-11 rounded-xl bg-red-600/80 text-white text-xs font-bold active:scale-95 transition-all"
+            >
+              确认退出
+            </button>
+          </div>
+        </div>
+      ) : (
+        <button
+          onClick={() => setConfirmLogout(true)}
+          className="w-full py-4 bg-slate-800/50 hover:bg-red-950/20 text-red-400 border border-red-900/20 rounded-2xl font-bold active:scale-95 transition-all"
+        >
+          退出登录
+        </button>
+      )}
     </section>
   )
 }

@@ -2,6 +2,7 @@ import React, { useState } from 'react'
 import { useStore } from '../store'
 import api from '../api/client'
 import Modal from './Modal'
+import FieldError from './FieldError'
 import { applyTheme, getThemeSetting } from '../lib/theme'
 import { getModelSettings, saveModelSettings } from '../lib/modelSettings'
 
@@ -13,8 +14,8 @@ const PRESETS = [
 ]
 
 const MODEL_PROVIDERS = [
-  { value: 'local', label: '本机模板', desc: '免费，不联网' },
-  { value: 'free', label: '免费在线', desc: '第三方免费服务' },
+  { value: 'local', label: '本机模板', desc: '不联网，回复是提前写好的句子' },
+  { value: 'free', label: '免费在线', desc: '第三方免费服务，会按你说的话回复' },
   { value: 'custom', label: '自定义模型', desc: '你购买的接口' }
 ]
 
@@ -23,8 +24,13 @@ export default function SettingsModal({ onClose }) {
   const [theme, setTheme] = useState(getThemeSetting)
   const [days, setDays] = useState(Number(user?.heartbeat_interval) || 30)
   const [model, setModel] = useState(getModelSettings)
+  const [errors, setErrors] = useState({})
   const [loading, setLoading] = useState(false)
-  const setModelField = (key, value) => setModel((current) => ({ ...current, [key]: value }))
+  const clearError = (key) => setErrors((current) => (current[key] ? { ...current, [key]: '' } : current))
+  const setModelField = (key, value) => {
+    setModel((current) => ({ ...current, [key]: value }))
+    clearError(key)
+  }
 
   const chooseTheme = (value) => {
     applyTheme(value)
@@ -33,15 +39,18 @@ export default function SettingsModal({ onClose }) {
 
   const save = async () => {
     const interval = Number(days)
+    const next = {}
     if (!Number.isFinite(interval) || interval < 1 || interval > 365) {
-      showToast('天数需在 1-365 之间', 'warning')
-      return
+      next.days = '填 1 到 365 之间的天数，比如 30'
     }
     if (model.provider === 'custom') {
-      if (!String(model.chatBaseUrl || '').trim() || !String(model.chatModel || '').trim() || !String(model.apiKey || '').trim()) {
-        showToast('自定义模型要填接口地址、模型名和 Key', 'warning')
-        return
-      }
+      if (!String(model.chatBaseUrl || '').trim()) next.chatBaseUrl = '填接口地址，聊天时会发到这里'
+      if (!String(model.chatModel || '').trim()) next.chatModel = '填模型名，比如 deepseek-chat'
+      if (!String(model.apiKey || '').trim()) next.apiKey = '填服务的 API Key'
+    }
+    if (Object.keys(next).length) {
+      setErrors(next)
+      return
     }
     setLoading(true)
     try {
@@ -54,7 +63,7 @@ export default function SettingsModal({ onClose }) {
       showToast('设置已保存', 'success')
       onClose()
     } catch (err) {
-      showToast('保存失败：' + err, 'error')
+      setErrors((current) => ({ ...current, submit: '保存失败：' + err }))
     } finally {
       setLoading(false)
     }
@@ -89,7 +98,7 @@ export default function SettingsModal({ onClose }) {
         <div className="border-t border-slate-800 pt-6">
           <h3 className="text-xl font-bold text-slate-200">陪伴模型</h3>
           <p className="text-xs text-slate-400 mt-1 mb-3">
-            决定聊天回复从哪里来。默认只在本机生成，不会联网。
+            决定聊天回复从哪里来。默认用免费在线模型，会结合你说的话回复；不方便联网时再换成本机模板。
           </p>
           <div className="space-y-2">
             {MODEL_PROVIDERS.map(({ value, label, desc }) => (
@@ -122,23 +131,36 @@ export default function SettingsModal({ onClose }) {
                 value={model.chatBaseUrl}
                 onChange={(event) => setModelField('chatBaseUrl', event.target.value)}
                 placeholder="接口地址，如 https://api.deepseek.com/v1"
+                aria-invalid={!!errors.chatBaseUrl}
+                aria-describedby={errors.chatBaseUrl ? 'err-chat-base' : undefined}
                 className="w-full p-3 bg-slate-800 border-none rounded-xl text-sm text-white focus:ring-1 focus:ring-blue-500 outline-none"
               />
+              <FieldError id="err-chat-base">{errors.chatBaseUrl}</FieldError>
               <div className="grid grid-cols-2 gap-2">
-                <input
-                  value={model.chatModel}
-                  onChange={(event) => setModelField('chatModel', event.target.value)}
-                  placeholder="模型名，如 deepseek-chat"
-                  className="w-full p-3 bg-slate-800 border-none rounded-xl text-sm text-white focus:ring-1 focus:ring-blue-500 outline-none"
-                />
-                <input
-                  type="password"
-                  value={model.apiKey}
-                  onChange={(event) => setModelField('apiKey', event.target.value)}
-                  placeholder="API Key"
-                  autoComplete="off"
-                  className="w-full p-3 bg-slate-800 border-none rounded-xl text-sm text-white focus:ring-1 focus:ring-blue-500 outline-none"
-                />
+                <div>
+                  <input
+                    value={model.chatModel}
+                    onChange={(event) => setModelField('chatModel', event.target.value)}
+                    placeholder="模型名，如 deepseek-chat"
+                    aria-invalid={!!errors.chatModel}
+                    aria-describedby={errors.chatModel ? 'err-chat-model' : undefined}
+                    className="w-full p-3 bg-slate-800 border-none rounded-xl text-sm text-white focus:ring-1 focus:ring-blue-500 outline-none"
+                  />
+                  <FieldError id="err-chat-model">{errors.chatModel}</FieldError>
+                </div>
+                <div>
+                  <input
+                    type="password"
+                    value={model.apiKey}
+                    onChange={(event) => setModelField('apiKey', event.target.value)}
+                    placeholder="API Key"
+                    autoComplete="off"
+                    aria-invalid={!!errors.apiKey}
+                    aria-describedby={errors.apiKey ? 'err-api-key' : undefined}
+                    className="w-full p-3 bg-slate-800 border-none rounded-xl text-sm text-white focus:ring-1 focus:ring-blue-500 outline-none"
+                  />
+                  <FieldError id="err-api-key">{errors.apiKey}</FieldError>
+                </div>
               </div>
               <p className="text-[10px] leading-relaxed text-slate-500">
                 Key 只加密保存在这台设备上，不会写进服务器数据库。换设备或清除浏览器数据后需要重新填写。
@@ -176,7 +198,7 @@ export default function SettingsModal({ onClose }) {
               {PRESETS.map(({ value, label }) => (
                 <button
                   key={value}
-                  onClick={() => setDays(value)}
+                  onClick={() => { setDays(value); clearError('days') }}
                   className={`p-3 rounded-xl border transition-all text-xs font-bold
                     ${Number(days) === value
                       ? 'border-indigo-500 text-indigo-400 bg-indigo-950/30'
@@ -195,14 +217,18 @@ export default function SettingsModal({ onClose }) {
                 min="1"
                 max="365"
                 value={days}
-                onChange={(event) => setDays(event.target.value)}
+                onChange={(event) => { setDays(event.target.value); clearError('days') }}
+                aria-invalid={!!errors.days}
+                aria-describedby={errors.days ? 'err-days' : undefined}
                 className="w-full p-4 bg-slate-800 border-none rounded-2xl text-sm font-bold text-white pr-16 focus:ring-1 focus:ring-blue-500 outline-none"
               />
               <span className="absolute right-4 top-4 text-slate-500 text-xs">天一次</span>
             </div>
+            <FieldError id="err-days">{errors.days}</FieldError>
           </div>
         </div>
 
+        <FieldError className="mb-0">{errors.submit}</FieldError>
         <button
           onClick={save}
           disabled={loading}

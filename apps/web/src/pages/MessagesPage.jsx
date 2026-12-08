@@ -2,6 +2,8 @@ import React, { useState, useEffect, useRef } from 'react'
 import { useStore } from '../store'
 import Modal from '../components/Modal'
 import DatePicker from '../components/DatePicker'
+import FieldError from '../components/FieldError'
+import { ListSkeleton, ListError } from '../components/ListState'
 import { fetchDecryptedMessageBlob, downloadDecryptedMessageFile } from '../lib/crypto'
 import { describeMediaError } from '../lib/media'
 import { Plus, FileText, Mic, Video, Trash2, Edit3, Square, Download, Play, Pause } from 'lucide-react'
@@ -53,7 +55,7 @@ function sendLabel(msg) {
 }
 
 export default function MessagesPage() {
-  const { messages, addMessage, updateMessage, deleteMessage, showToast } = useStore()
+  const { messages, addMessage, updateMessage, deleteMessage, showToast, dataStatus, fetchMessages } = useStore()
   const [modal, setModal] = useState(null)
 
   const handleDelete = async (id) => {
@@ -71,7 +73,8 @@ export default function MessagesPage() {
         <h2 className="text-2xl font-bold text-slate-100">留声机</h2>
         <button
           onClick={() => setModal({ type: 'add' })}
-          className="w-8 h-8 bg-purple-600 text-white rounded-lg flex items-center justify-center shadow-lg hover:bg-purple-500 active:scale-95 transition-all"
+          aria-label="新建留声舱"
+          className="w-11 h-11 bg-purple-600 text-white rounded-xl flex items-center justify-center shadow-lg hover:bg-purple-500 active:scale-95 transition-all"
         >
           <Plus className="w-5 h-5" />
         </button>
@@ -80,7 +83,11 @@ export default function MessagesPage() {
         把想说的话写下来，或录一段声音、视频。换设备登录也能解密回听，原文件可以导出。
       </p>
 
-      {messages.length === 0 ? (
+      {dataStatus.messages === 'loading' && messages.length === 0 ? (
+        <ListSkeleton rows={2} />
+      ) : dataStatus.messages === 'error' && messages.length === 0 ? (
+        <ListError onRetry={() => fetchMessages().catch(() => {})} />
+      ) : messages.length === 0 ? (
         <div className="col-span-2 text-center py-16 text-slate-500 text-sm">
           <Mic className="w-10 h-10 mx-auto mb-3 text-slate-600" />
           <p>点右上角的 +，留下第一封留声</p>
@@ -100,7 +107,8 @@ export default function MessagesPage() {
               >
                 <button
                   onClick={(event) => { event.stopPropagation(); handleDelete(msg.id) }}
-                  className="absolute top-3 right-3 text-slate-600 hover:text-red-400 opacity-0 group-hover:opacity-100 transition-opacity z-10"
+                  aria-label="删除留声舱"
+                  className="absolute top-2 right-2 p-1.5 text-slate-400 hover:text-red-400 opacity-70 transition-opacity z-10"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
@@ -222,12 +230,17 @@ function AddMessageModal({ onClose }) {
   const [previewUrl, setPreviewUrl] = useState('')
   const [recording, setRecording] = useState(false)
   const [seconds, setSeconds] = useState(0)
+  const [errors, setErrors] = useState({})
   const recorderRef = useRef(null)
   const streamRef = useRef(null)
   const chunksRef = useRef([])
   const timerRef = useRef(null)
   const previewRef = useRef('')
-  const set = (k, v) => setForm(f => ({ ...f, [k]: v }))
+  const titleRef = useRef()
+  const set = (k, v) => {
+    setForm(f => ({ ...f, [k]: v }))
+    if (errors[k]) setErrors((current) => ({ ...current, [k]: '' }))
+  }
 
   const stopStream = () => {
     if (streamRef.current) {
@@ -248,6 +261,7 @@ function AddMessageModal({ onClose }) {
     setSeconds(0)
     setMediaBlob(null)
     setPreviewUrl('')
+    setErrors((current) => (current.media ? { ...current, media: '' } : current))
     if (previewRef.current) {
       URL.revokeObjectURL(previewRef.current)
       previewRef.current = ''
@@ -270,7 +284,7 @@ function AddMessageModal({ onClose }) {
 
   const startRecording = async () => {
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-      showToast('当前环境不支持录音', 'warning')
+      setErrors((current) => ({ ...current, media: '当前环境不支持录音，请用手机 App 或新版浏览器' }))
       return
     }
     resetMedia()
@@ -306,7 +320,7 @@ function AddMessageModal({ onClose }) {
       timerRef.current = setInterval(() => setSeconds((value) => value + 1), 1000)
     } catch (err) {
       resetMedia()
-      showToast(describeMediaError(err), 'error')
+      setErrors((current) => ({ ...current, media: describeMediaError(err) }))
     }
   }
 
@@ -319,17 +333,18 @@ function AddMessageModal({ onClose }) {
   }
 
   const submit = async () => {
-    if (!form.title.trim() || !form.recipient.trim()) {
-      showToast('请填写标题和收件人', 'warning'); return
-    }
-    if (form.type === 'text' && !form.content.trim()) {
-      showToast('请输入信件内容', 'warning'); return
-    }
+    const next = {}
+    if (!form.title.trim()) next.title = '给这封信起个标题'
+    if (!form.recipient.trim()) next.recipient = '写清楚要送给谁'
+    if (form.type === 'text' && !form.content.trim()) next.content = '信的内容还没写'
     if (form.type !== 'text' && !mediaBlob) {
-      showToast('请先完成录制', 'warning'); return
+      next.media = form.type === 'audio' ? '先录一段声音，再创建' : '先录一段视频，再创建'
     }
-    if (form.send_type !== 'death_immediate' && !form.send_time) {
-      showToast('请选择发送时间', 'warning'); return
+    if (form.send_type !== 'death_immediate' && !form.send_time) next.send_time = '选一个送达时间'
+    if (Object.keys(next).length) {
+      setErrors(next)
+      titleRef.current?.focus()
+      return
     }
     setLoading(true)
     try {
@@ -347,7 +362,7 @@ function AddMessageModal({ onClose }) {
       await addMessage({ ...form, content, file })
       showToast('留声舱已创建', 'success')
       handleClose()
-    } catch (e) { showToast(String(e), 'error') }
+    } catch (e) { setErrors((current) => ({ ...current, submit: String(e) })) }
     finally { setLoading(false) }
   }
 
@@ -359,7 +374,13 @@ function AddMessageModal({ onClose }) {
           {Object.entries(TYPE_INFO).map(([v, { label, icon: Icon, color }]) => {
             const tc = TYPE_CLASSES[color]
             return (
-              <button key={v} onClick={() => { if (v !== form.type) resetMedia(); set('type', v) }}
+              <button key={v} onClick={() => {
+                if (v !== form.type) {
+                  resetMedia()
+                  setErrors((current) => ({ ...current, content: '', media: '' }))
+                }
+                set('type', v)
+              }}
                 className={`p-3 rounded-2xl border text-center transition-all
                   ${form.type === v ? tc.active : 'border-slate-800 glass-card'}`}>
                 <Icon className={`w-5 h-5 mx-auto mb-1 ${form.type === v ? tc.activeIcon : 'text-slate-500'}`} size={20} />
@@ -399,20 +420,39 @@ function AddMessageModal({ onClose }) {
                 删除本次录制
               </button>
             )}
+            <FieldError>{errors.media}</FieldError>
           </div>
         )}
 
-        <input value={form.title} onChange={e => set('title', e.target.value)} placeholder="留声标题 *"
-          className="w-full bg-slate-800 text-white text-sm rounded-xl px-4 py-3 outline-none focus:ring-1 focus:ring-purple-500" />
-        <div className="grid grid-cols-2 gap-2">
-          <input value={form.recipient} onChange={e => set('recipient', e.target.value)} placeholder="收件人称呼 *"
-            className="bg-slate-800 text-white text-sm rounded-xl px-4 py-3 outline-none focus:ring-1 focus:ring-purple-500" />
-          <input value={form.contact} onChange={e => set('contact', e.target.value)} placeholder="联系方式"
-            className="bg-slate-800 text-white text-sm rounded-xl px-4 py-3 outline-none focus:ring-1 focus:ring-purple-500" />
+        <div>
+          <label className="text-xs text-slate-400 font-medium mb-1.5 block">留声标题 *</label>
+          <input ref={titleRef} value={form.title} onChange={e => set('title', e.target.value)} placeholder="给这封信起个标题"
+            aria-invalid={!!errors.title}
+            aria-describedby={errors.title ? 'err-msg-title' : undefined}
+            className="w-full bg-slate-800 text-white text-sm rounded-xl px-4 py-3 outline-none focus:ring-1 focus:ring-purple-500" />
+          <FieldError id="err-msg-title">{errors.title}</FieldError>
         </div>
-        <textarea value={form.content} onChange={e => set('content', e.target.value)}
-          placeholder={form.type === 'text' ? '信件内容 *' : '备注（可选）'} rows={form.type === 'text' ? 5 : 2}
-          className="w-full bg-slate-800 text-white text-sm rounded-xl px-4 py-3 outline-none focus:ring-1 focus:ring-purple-500 resize-none" />
+        <div className="grid grid-cols-2 gap-2">
+          <div>
+            <input value={form.recipient} onChange={e => set('recipient', e.target.value)} placeholder="收件人称呼 *"
+              aria-label="收件人称呼"
+              aria-invalid={!!errors.recipient}
+              aria-describedby={errors.recipient ? 'err-msg-recipient' : undefined}
+              className="w-full bg-slate-800 text-white text-sm rounded-xl px-4 py-3 outline-none focus:ring-1 focus:ring-purple-500" />
+            <FieldError id="err-msg-recipient">{errors.recipient}</FieldError>
+          </div>
+          <input value={form.contact} onChange={e => set('contact', e.target.value)} placeholder="联系方式（可选）"
+            aria-label="联系方式"
+            className="w-full h-fit bg-slate-800 text-white text-sm rounded-xl px-4 py-3 outline-none focus:ring-1 focus:ring-purple-500" />
+        </div>
+        <div>
+          <textarea value={form.content} onChange={e => set('content', e.target.value)}
+            placeholder={form.type === 'text' ? '信件内容 *' : '备注（可选）'} rows={form.type === 'text' ? 5 : 2}
+            aria-invalid={!!errors.content}
+            aria-describedby={errors.content ? 'err-msg-content' : undefined}
+            className="w-full bg-slate-800 text-white text-sm rounded-xl px-4 py-3 outline-none focus:ring-1 focus:ring-purple-500 resize-none" />
+          <FieldError id="err-msg-content">{errors.content}</FieldError>
+        </div>
         <div className="bg-slate-900/60 rounded-2xl p-4 border border-slate-800 space-y-3">
           <p className="text-[10px] text-indigo-300 font-bold uppercase tracking-widest">送达方式</p>
           <select value={form.send_type} onChange={e => set('send_type', e.target.value)}
@@ -420,19 +460,23 @@ function AddMessageModal({ onClose }) {
             {SEND_TYPES.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
           {form.send_type === 'fixed_date' && (
-            <DatePicker value={form.send_time} onChange={(value) => set('send_time', value)} />
+            <DatePicker value={form.send_time} onChange={(value) => { set('send_time', value) }} disablePast />
           )}
           {form.send_type === 'death_delay' && (
             <select value={form.send_time} onChange={e => set('send_time', e.target.value)}
+              aria-invalid={!!errors.send_time}
+              aria-describedby={errors.send_time ? 'err-msg-send-time' : undefined}
               className="w-full bg-slate-800 text-slate-200 text-xs rounded-xl px-4 py-3 outline-none">
               <option value="">请选择延后时长</option>
               {DELAY_OPTIONS.map(d => <option key={d} value={d}>确认后 {delayText(d)}</option>)}
             </select>
           )}
+          <FieldError id="err-msg-send-time">{errors.send_time}</FieldError>
           <p className="text-[10px] leading-relaxed text-slate-500">
             安心送达：当你长期无法亲自确认时，由你指定的人完成确认后送出。当前版本只保存托付设置，不会自动发送。
           </p>
         </div>
+        <FieldError className="mb-0">{errors.submit}</FieldError>
         <button onClick={submit} disabled={loading} 
           className="w-full py-3.5 bg-purple-600 hover:bg-purple-500 text-white font-bold rounded-2xl active:scale-95 transition-all disabled:opacity-50">
           {loading ? '保存中…' : '创建留声舱'}
@@ -550,11 +594,16 @@ function EditMessageModal({ msg, onClose, onDone }) {
   const [newBlob, setNewBlob] = useState(null)
   const [previewUrl, setPreviewUrl] = useState('')
   const [recording, setRecording] = useState(false)
+  const [errors, setErrors] = useState({})
   const recorderRef = useRef(null)
   const streamRef = useRef(null)
   const chunksRef = useRef([])
   const previewRef = useRef('')
-  const set = (k, v) => setForm(f => ({ ...f, [k]: v }))
+  const titleRef = useRef()
+  const set = (k, v) => {
+    setForm(f => ({ ...f, [k]: v }))
+    if (errors[k]) setErrors((current) => ({ ...current, [k]: '' }))
+  }
 
   const stopStream = () => {
     if (streamRef.current) {
@@ -590,7 +639,7 @@ function EditMessageModal({ msg, onClose, onDone }) {
 
   const startRecording = async () => {
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
-      showToast('当前环境不支持录音', 'warning')
+      setErrors((current) => ({ ...current, media: '当前环境不支持录音，请用手机 App 或新版浏览器' }))
       return
     }
     resetNewRecording()
@@ -624,7 +673,7 @@ function EditMessageModal({ msg, onClose, onDone }) {
       setRecording(true)
     } catch (err) {
       resetNewRecording()
-      showToast(describeMediaError(err), 'error')
+      setErrors((current) => ({ ...current, media: describeMediaError(err) }))
     }
   }
 
@@ -633,8 +682,14 @@ function EditMessageModal({ msg, onClose, onDone }) {
   }
 
   const submit = async () => {
-    if (!form.title.trim() || !form.recipient.trim() || !form.content.trim()) {
-      showToast('请填写必填字段', 'warning'); return
+    const next = {}
+    if (!form.title.trim()) next.title = '给这封信起个标题'
+    if (!form.recipient.trim()) next.recipient = '写清楚要送给谁'
+    if (!form.content.trim()) next.content = '内容还没有写'
+    if (Object.keys(next).length) {
+      setErrors(next)
+      titleRef.current?.focus()
+      return
     }
     setLoading(true)
     try {
@@ -646,7 +701,7 @@ function EditMessageModal({ msg, onClose, onDone }) {
       const updated = await updateMessage(msg.id, { ...form, file })
       showToast(file ? '留声舱已更新，新录音已保存' : '留声舱已更新', 'success')
       onDone(updated)
-    } catch (e) { showToast(String(e), 'error') }
+    } catch (e) { setErrors((current) => ({ ...current, submit: String(e) })) }
     finally { setLoading(false) }
   }
 
@@ -654,8 +709,14 @@ function EditMessageModal({ msg, onClose, onDone }) {
     <Modal onClose={onClose}>
       <div className="space-y-4">
         <h3 className="text-lg font-bold text-white">编辑留声舱</h3>
-        <input value={form.title} onChange={e => set('title', e.target.value)} placeholder="标题"
-          className="w-full bg-slate-800 text-white text-sm rounded-xl px-4 py-3 outline-none focus:ring-1 focus:ring-purple-500" />
+        <div>
+          <label className="text-xs text-slate-400 font-medium mb-1.5 block">留声标题 *</label>
+          <input ref={titleRef} value={form.title} onChange={e => set('title', e.target.value)} placeholder="标题"
+            aria-invalid={!!errors.title}
+            aria-describedby={errors.title ? 'err-edit-title' : undefined}
+            className="w-full bg-slate-800 text-white text-sm rounded-xl px-4 py-3 outline-none focus:ring-1 focus:ring-purple-500" />
+          <FieldError id="err-edit-title">{errors.title}</FieldError>
+        </div>
         {msg.type !== 'text' && (
           <div className="rounded-2xl border border-slate-700 bg-slate-900/60 p-4 space-y-3">
             <div className="space-y-2">
@@ -691,17 +752,31 @@ function EditMessageModal({ msg, onClose, onDone }) {
                   放弃新录音，保留原录音
                 </button>
               )}
+              <FieldError>{errors.media}</FieldError>
             </div>
           </div>
         )}
         <div className="grid grid-cols-2 gap-2">
-          <input value={form.recipient} onChange={e => set('recipient', e.target.value)} placeholder="收件人"
-            className="bg-slate-800 text-white text-sm rounded-xl px-4 py-3 outline-none focus:ring-1 focus:ring-purple-500" />
-          <input value={form.contact} onChange={e => set('contact', e.target.value)} placeholder="联系方式"
-            className="bg-slate-800 text-white text-sm rounded-xl px-4 py-3 outline-none focus:ring-1 focus:ring-purple-500" />
+          <div>
+            <input value={form.recipient} onChange={e => set('recipient', e.target.value)} placeholder="收件人"
+              aria-label="收件人称呼"
+              aria-invalid={!!errors.recipient}
+              aria-describedby={errors.recipient ? 'err-edit-recipient' : undefined}
+              className="w-full bg-slate-800 text-white text-sm rounded-xl px-4 py-3 outline-none focus:ring-1 focus:ring-purple-500" />
+            <FieldError id="err-edit-recipient">{errors.recipient}</FieldError>
+          </div>
+          <input value={form.contact} onChange={e => set('contact', e.target.value)} placeholder="联系方式（可选）"
+            aria-label="联系方式"
+            className="w-full h-fit bg-slate-800 text-white text-sm rounded-xl px-4 py-3 outline-none focus:ring-1 focus:ring-purple-500" />
         </div>
-        <textarea value={form.content} onChange={e => set('content', e.target.value)} rows={5}
-          className="w-full bg-slate-800 text-white text-sm rounded-xl px-4 py-3 outline-none focus:ring-1 focus:ring-purple-500 resize-none" />
+        <div>
+          <textarea value={form.content} onChange={e => set('content', e.target.value)} rows={5}
+            aria-label="内容"
+            aria-invalid={!!errors.content}
+            aria-describedby={errors.content ? 'err-edit-content' : undefined}
+            className="w-full bg-slate-800 text-white text-sm rounded-xl px-4 py-3 outline-none focus:ring-1 focus:ring-purple-500 resize-none" />
+          <FieldError id="err-edit-content">{errors.content}</FieldError>
+        </div>
         <div className="bg-slate-900/60 rounded-2xl p-4 border border-slate-800 space-y-3">
           <p className="text-[10px] text-indigo-300 font-bold uppercase tracking-widest">送达方式</p>
           <select value={form.send_type} onChange={e => set('send_type', e.target.value)}
@@ -709,7 +784,7 @@ function EditMessageModal({ msg, onClose, onDone }) {
             {SEND_TYPES.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
           {form.send_type === 'fixed_date' && (
-            <DatePicker value={form.send_time} onChange={(value) => set('send_time', value)} />
+            <DatePicker value={form.send_time} onChange={(value) => set('send_time', value)} disablePast />
           )}
           {form.send_type === 'death_delay' && (
             <select value={form.send_time} onChange={e => set('send_time', e.target.value)}
@@ -721,6 +796,7 @@ function EditMessageModal({ msg, onClose, onDone }) {
             安心送达：当你长期无法亲自确认时，由你指定的人完成确认后送出。当前版本只保存托付设置，不会自动发送。
           </p>
         </div>
+        <FieldError className="mb-0">{errors.submit}</FieldError>
         <div className="flex space-x-3">
           <button onClick={submit} disabled={loading} className="flex-1 py-3.5 bg-purple-600 text-white font-bold rounded-2xl active:scale-95 transition-all disabled:opacity-50 text-sm">
             {loading ? '保存中…' : '保存修改'}

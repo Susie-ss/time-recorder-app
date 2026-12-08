@@ -18,9 +18,10 @@ function toValue(year, month, day) {
   return `${year}-${pad(month + 1)}-${pad(day)}`
 }
 
-export default function DatePicker({ value, onChange, placeholder = '选择日期' }) {
+export default function DatePicker({ value, onChange, placeholder = '选择日期', disablePast = false }) {
   const selected = parseValue(value)
   const today = new Date()
+  const todayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime()
   const [open, setOpen] = useState(false)
   const [view, setView] = useState(() => (
     selected ? { year: selected.year, month: selected.month } : { year: today.getFullYear(), month: today.getMonth() }
@@ -40,7 +41,11 @@ export default function DatePicker({ value, onChange, placeholder = '选择日�
     })
   }
 
+  const canGoPrev = !disablePast
+    || new Date(view.year, view.month, 1).getTime() > new Date(today.getFullYear(), today.getMonth(), 1).getTime()
+
   const shiftMonth = (delta) => {
+    if (delta < 0 && !canGoPrev) return
     const next = new Date(view.year, view.month + delta, 1)
     setView({ year: next.getFullYear(), month: next.getMonth() })
   }
@@ -74,19 +79,20 @@ export default function DatePicker({ value, onChange, placeholder = '选择日�
             <button
               type="button"
               onClick={() => shiftMonth(-1)}
+              disabled={!canGoPrev}
               aria-label="上个月"
-              className="w-8 h-8 flex items-center justify-center rounded-full text-slate-300 bg-slate-800 border border-slate-700 active:scale-90 transition-all"
+              className="w-10 h-10 flex items-center justify-center rounded-full text-slate-300 bg-slate-800 border border-slate-700 active:scale-90 transition-all disabled:opacity-30 disabled:active:scale-100"
             >
-              <ChevronLeft size={15} />
+              <ChevronLeft size={16} />
             </button>
             <p className="text-xs font-bold text-slate-200">{view.year}年{view.month + 1}月</p>
             <button
               type="button"
               onClick={() => shiftMonth(1)}
               aria-label="下个月"
-              className="w-8 h-8 flex items-center justify-center rounded-full text-slate-300 bg-slate-800 border border-slate-700 active:scale-90 transition-all"
+              className="w-10 h-10 flex items-center justify-center rounded-full text-slate-300 bg-slate-800 border border-slate-700 active:scale-90 transition-all"
             >
-              <ChevronRight size={15} />
+              <ChevronRight size={16} />
             </button>
           </div>
 
@@ -103,17 +109,22 @@ export default function DatePicker({ value, onChange, placeholder = '选择日�
               const isToday = today.getFullYear() === view.year
                 && today.getMonth() === view.month
                 && today.getDate() === day
+              const isPast = disablePast && new Date(view.year, view.month, day).getTime() < todayStart
               return (
                 <button
                   key={day}
                   type="button"
-                  onClick={() => choose(day)}
-                  className={`h-8 rounded-lg text-xs transition-colors
-                    ${isSelected
-                      ? 'bg-indigo-600 text-white font-bold'
-                      : isToday
-                        ? 'border border-indigo-500/50 text-indigo-300'
-                        : 'text-slate-300 hover:bg-slate-800'}`}
+                  disabled={isPast}
+                  aria-label={isPast ? `${view.month + 1}月${day}日（已过去）` : `${view.month + 1}月${day}日`}
+                  onClick={() => !isPast && choose(day)}
+                  className={`h-10 rounded-lg text-xs transition-colors
+                    ${isPast
+                      ? 'text-slate-600 opacity-40 cursor-not-allowed'
+                      : isSelected
+                        ? 'bg-indigo-600 text-white font-bold'
+                        : isToday
+                          ? 'border border-indigo-500/50 text-indigo-300'
+                          : 'text-slate-300 hover:bg-slate-800'}`}
                 >
                   {day}
                 </button>

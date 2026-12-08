@@ -1,9 +1,10 @@
 import { encryptContent, decryptContent } from './crypto'
 
 const STORAGE_KEY = 'tr_model_settings'
+const SETTINGS_VERSION = 2
 
 export const DEFAULT_MODEL_SETTINGS = {
-  provider: 'local',
+  provider: 'free',
   chatBaseUrl: '',
   chatModel: '',
   animateBaseUrl: '',
@@ -14,16 +15,23 @@ export function getModelSettings() {
   try {
     const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null') || {}
     const apiKey = raw.apiKeyEnc ? (decryptContent(raw.apiKeyEnc) || '') : ''
-    return { ...DEFAULT_MODEL_SETTINGS, ...raw, apiKey, apiKeyEnc: undefined }
+    // Settings saved before v2 defaulted to the offline template; treat that
+    // as "never chose" so existing users switch to real replies. An explicit
+    // later choice of 本机模板 is saved with settingsVersion and kept.
+    const provider = !raw.settingsVersion && (!raw.provider || raw.provider === 'local')
+      ? 'free'
+      : ['local', 'free', 'custom'].includes(raw.provider) ? raw.provider : DEFAULT_MODEL_SETTINGS.provider
+    return { ...DEFAULT_MODEL_SETTINGS, ...raw, provider, apiKey, apiKeyEnc: undefined }
   } catch {
     return { ...DEFAULT_MODEL_SETTINGS, apiKey: '' }
   }
 }
 
 export function saveModelSettings(settings) {
-  const provider = ['local', 'free', 'custom'].includes(settings.provider) ? settings.provider : 'local'
+  const provider = ['local', 'free', 'custom'].includes(settings.provider) ? settings.provider : DEFAULT_MODEL_SETTINGS.provider
   const apiKey = String(settings.apiKey || '').trim()
   localStorage.setItem(STORAGE_KEY, JSON.stringify({
+    settingsVersion: SETTINGS_VERSION,
     provider,
     chatBaseUrl: String(settings.chatBaseUrl || '').trim(),
     chatModel: String(settings.chatModel || '').trim(),

@@ -1,7 +1,10 @@
 import React, { useState, useEffect } from 'react'
+import { App as CapacitorApp } from '@capacitor/app'
 import { useStore } from './store'
 import api from './api/client'
 import { getToken, getKeyBundle } from './lib/crypto'
+import { isNativeShell } from './lib/apiBase'
+import { runBackHandler } from './lib/backStack'
 import { applyTheme, getThemeSetting, resolveTheme } from './lib/theme'
 import AuthPage from './pages/AuthPage'
 import HomePage from './pages/HomePage'
@@ -77,6 +80,30 @@ export default function App() {
     return () => window.removeEventListener('tr:switch-tab', handleSwitchTab)
   }, [])
 
+  useEffect(() => {
+    if (!isNativeShell()) return
+    let disposed = false
+    let remove = null
+    CapacitorApp.addListener('backButton', () => {
+      if (runBackHandler()) return
+      if (activeTab !== 'home') {
+        setActiveTab('home')
+        return
+      }
+      CapacitorApp.exitApp()
+    }).then((handle) => {
+      if (disposed) {
+        handle.remove()
+        return
+      }
+      remove = handle
+    })
+    return () => {
+      disposed = true
+      if (remove) remove.remove()
+    }
+  }, [activeTab])
+
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#090d16]">
@@ -151,6 +178,8 @@ export default function App() {
             <button
               key={id}
               onClick={() => setActiveTab(id)}
+              aria-label={label}
+              aria-current={activeTab === id ? 'page' : undefined}
               className={`nav-item flex-1 flex flex-col items-center transition-all active:scale-90
                 ${activeTab === id ? 'text-slate-500 nav-active' : 'text-slate-400'}`}
             >
