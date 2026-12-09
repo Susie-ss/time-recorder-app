@@ -24,10 +24,16 @@ async function auth(req, res, next) {
   try {
     const token = header.slice(7);
     const payload = jwt.verify(token, JWT_SECRET);
+
+    // Every user record carries a token_version; bumping it revokes all
+    // previously issued tokens (logout, future password changes).
+    const raw = await db.get(`user:${payload.id}`);
+    const user = raw ? (typeof raw === 'string' ? JSON.parse(raw) : raw) : null;
+    if (!user || (user.token_version || 0) !== (payload.tv || 0)) {
+      return res.status(401).json({ error: '会话已失效，请重新登录' });
+    }
     if (payload.demo || payload.email === LEGACY_DEMO_EMAIL) {
-      const raw = await db.get(`user:${payload.id}`);
-      const user = raw ? (typeof raw === 'string' ? JSON.parse(raw) : raw) : null;
-      if (!user || !user.is_demo || (user.token_version || 0) !== (payload.tv || 0)) {
+      if (!user.is_demo) {
         return res.status(401).json({ error: '演示会话已结束，请重新进入' });
       }
       if (isExpiredDemo(user)) {

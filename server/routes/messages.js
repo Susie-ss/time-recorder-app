@@ -4,6 +4,7 @@ const { v4: uuidv4 } = require('uuid');
 const db = require('../db');
 const { auth } = require('../middleware/auth');
 const { fileFilter, MAX_FILE_SIZE } = require('../upload-policy');
+const quota = require('../quota');
 
 const router = express.Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_FILE_SIZE }, fileFilter });
@@ -89,6 +90,7 @@ router.post('/', auth, upload.single('file'), async (req, res, next) => {
 
     // Save uploaded file info if present (audio/video)
     if (req.file) {
+      await quota.assertQuota(req.user.id, req.file.size);
       msg.file_name = req.file.originalname;
       msg.file_size = req.file.size;
       msg.file_type = req.body.file_type || req.file.mimetype;
@@ -97,6 +99,7 @@ router.post('/', auth, upload.single('file'), async (req, res, next) => {
 
     await db.set(`msg:${id}`, JSON.stringify(msg));
     await db.zadd(`msgs:${req.user.id}`, Date.now(), id);
+    if (req.file) await quota.charge(req.user.id, req.file.size);
 
     res.status(201).json(publicMessage(msg));
   } catch (e) { next(e); }
@@ -119,6 +122,8 @@ router.patch('/:id', auth, upload.single('file'), async (req, res, next) => {
         else msg[k] = req.body[k];
       }
     });
+    const fileDelta = req.file ? req.file.size - (msg.file_size || 0) : 0;
+    if (fileDelta > 0) await quota.assertQuota(req.user.id, fileDelta);
     if (req.file) {
       msg.file_name = req.file.originalname;
       msg.file_size = req.file.size;
@@ -127,6 +132,7 @@ router.patch('/:id', auth, upload.single('file'), async (req, res, next) => {
     }
 
     await db.set(`msg:${req.params.id}`, JSON.stringify(msg));
+    await quota.charge(req.user.id, fileDelta);
     res.json(publicMessage(msg));
   } catch (e) { next(e); }
 });
@@ -140,6 +146,7 @@ router.delete('/:id', auth, async (req, res, next) => {
 
     await db.del(`msg:${req.params.id}`);
     await db.zrem(`msgs:${req.user.id}`, req.params.id);
+    await quota.charge(req.user.id, -(msg.file_size || 0));
     res.json({ success: true });
   } catch (e) { next(e); }
 });

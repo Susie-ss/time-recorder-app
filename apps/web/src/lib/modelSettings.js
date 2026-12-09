@@ -45,6 +45,16 @@ export function hasCustomChat(settings = getModelSettings()) {
   return settings.provider === 'custom' && !!settings.chatBaseUrl && !!settings.chatModel && !!settings.apiKey
 }
 
+// Per-relative override wins; custom only counts when fully configured,
+// otherwise chat silently falls back to the offline template.
+export function effectiveProvider(relative) {
+  const settings = getModelSettings()
+  const override = relative?.chat_provider
+  if (override === 'local' || override === 'free') return override
+  if (override === 'custom') return hasCustomChat(settings) ? 'custom' : 'local'
+  return settings.provider
+}
+
 export function hasAnimation(settings = getModelSettings()) {
   return hasCustomChat(settings) && !!settings.animateBaseUrl
 }

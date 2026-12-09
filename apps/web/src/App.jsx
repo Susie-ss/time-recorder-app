@@ -6,6 +6,7 @@ import { getToken, getKeyBundle } from './lib/crypto'
 import { isNativeShell } from './lib/apiBase'
 import { runBackHandler } from './lib/backStack'
 import { applyTheme, getThemeSetting, resolveTheme } from './lib/theme'
+import { syncReminderSchedule } from './lib/notifications'
 import AuthPage from './pages/AuthPage'
 import HomePage from './pages/HomePage'
 import AssetsPage from './pages/AssetsPage'
@@ -65,6 +66,10 @@ export default function App() {
       })
       .finally(() => setLoading(false))
   }, [])
+
+  useEffect(() => {
+    if (user) syncReminderSchedule(user)
+  }, [user?.last_heartbeat, user?.heartbeat_interval, user?.id])
 
   useEffect(() => {
     const handleExpired = () => clearSession()

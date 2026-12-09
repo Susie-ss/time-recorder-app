@@ -6,6 +6,7 @@ const db = require('../db');
 const blobs = require('../blob-store');
 const { auth } = require('../middleware/auth');
 const { fileFilter, MAX_FILE_SIZE } = require('../upload-policy');
+const quota = require('../quota');
 
 const router = express.Router();
 
@@ -93,6 +94,7 @@ router.post('/', auth, upload.single('file'), async (req, res, next) => {
     const parsedTags = parseTags(req.body.tags);
 
     const id = uuidv4();
+    if (req.file) await quota.assertQuota(req.user.id, req.file.size);
     const file_key = req.file ? await blobs.put(req.file.buffer, req.file.originalname) : null;
     const asset = {
       id, user_id: req.user.id, type, title,
@@ -100,12 +102,14 @@ router.post('/', auth, upload.single('file'), async (req, res, next) => {
       file_key,
       file_url: file_key ? fileUrl(id) : null,
       file_name: req.file ? req.file.originalname : null,
+      file_size: req.file ? req.file.size : null,
       tags: parsedTags,
       created_at: new Date().toISOString()
     };
 
     await db.set(`asset:${id}`, JSON.stringify(asset));
     await db.zadd(`assets:${req.user.id}`, Date.now(), id);
+    if (req.file) await quota.charge(req.user.id, req.file.size);
 
     res.status(201).json(asset);
   } catch (e) { next(e); }
@@ -126,11 +130,15 @@ router.patch('/:id', auth, upload.single('file'), async (req, res, next) => {
 
     if (req.file) {
       const previousKey = blobKeyOf(asset);
+      const delta = req.file.size - (asset.file_size || 0);
+      if (delta > 0) await quota.assertQuota(req.user.id, delta);
       asset.file_key = await blobs.put(req.file.buffer, req.file.originalname);
       asset.file_url = fileUrl(asset.id);
       asset.file_name = req.file.originalname;
+      asset.file_size = req.file.size;
       await db.set(`asset:${asset.id}`, JSON.stringify(asset));
       if (previousKey) await blobs.remove(previousKey);
+      await quota.charge(req.user.id, delta);
     } else {
       await db.set(`asset:${asset.id}`, JSON.stringify(asset));
     }
@@ -149,6 +157,7 @@ router.delete('/:id', auth, async (req, res, next) => {
     await db.del(`asset:${req.params.id}`);
     await db.zrem(`assets:${req.user.id}`, req.params.id);
     await blobs.remove(blobKeyOf(asset));
+    await quota.charge(req.user.id, -(asset.file_size || 0));
     res.json({ success: true });
   } catch (e) { next(e); }
 });

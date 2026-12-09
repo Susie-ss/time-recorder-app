@@ -6,12 +6,14 @@ const db = require('../db');
 const blobs = require('../blob-store');
 const { auth } = require('../middleware/auth');
 const { fileFilter, MAX_FILE_SIZE } = require('../upload-policy');
+const quota = require('../quota');
 
 const router = express.Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_FILE_SIZE }, fileFilter });
 
 const MATERIAL_KINDS = new Set(['photo', 'audio', 'video']);
 const MATERIALS_LIMIT = 30;
+const CHAT_PROVIDERS = new Set(['local', 'free', 'custom']);
 const PHOTO_EXTS = new Set(['.jpg', '.jpeg', '.png', '.gif', '.webp', '.heic', '.bmp']);
 const AUDIO_EXTS = new Set(['.mp3', '.wav', '.m4a', '.aac', '.ogg']);
 const VIDEO_EXTS = new Set(['.mp4', '.mov', '.m4v', '.webm']);
@@ -133,6 +135,15 @@ router.patch('/:id', auth, async (req, res, next) => {
     ['name', 'relation', 'personality', 'memories', 'trained_assets'].forEach(k => {
       if (req.body[k] !== undefined) rel[k] = ['name', 'relation', 'personality'].includes(k) ? req.body[k].trim() : req.body[k];
     });
+    if (req.body.chat_provider !== undefined) {
+      if (req.body.chat_provider === null || req.body.chat_provider === '') {
+        rel.chat_provider = null;
+      } else if (CHAT_PROVIDERS.has(req.body.chat_provider)) {
+        rel.chat_provider = req.body.chat_provider;
+      } else {
+        return res.status(400).json({ error: '模型偏好无效' });
+      }
+    }
 
     await db.set(`relative:${req.params.id}`, JSON.stringify(rel));
     res.json(publicRelative(rel));
@@ -154,6 +165,7 @@ router.post('/:id/materials', auth, upload.single('file'), async (req, res, next
     if (rel.materials.length >= MATERIALS_LIMIT) {
       return res.status(400).json({ error: `每位最多保存 ${MATERIALS_LIMIT} 份素材` });
     }
+    await quota.assertQuota(req.user.id, req.file.size);
 
     const key = await blobs.put(req.file.buffer, req.file.originalname);
     const material = {
@@ -166,6 +178,7 @@ router.post('/:id/materials', auth, upload.single('file'), async (req, res, next
     };
     rel.materials.push(material);
     await db.set(`relative:${rel.id}`, JSON.stringify(rel));
+    await quota.charge(req.user.id, req.file.size);
     res.status(201).json(publicMaterial(rel.id, material));
   } catch (e) { next(e); }
 });
@@ -213,6 +226,7 @@ router.post('/:id/materials/import', auth, async (req, res, next) => {
     if (rel.materials.length >= MATERIALS_LIMIT) {
       return res.status(400).json({ error: `每位最多保存 ${MATERIALS_LIMIT} 份素材` });
     }
+    await quota.assertQuota(req.user.id, buffer.length);
 
     const key = await blobs.put(buffer, fileName);
     const material = {
@@ -225,6 +239,7 @@ router.post('/:id/materials/import', auth, async (req, res, next) => {
     };
     rel.materials.push(material);
     await db.set(`relative:${rel.id}`, JSON.stringify(rel));
+    await quota.charge(req.user.id, buffer.length);
     res.status(201).json(publicMaterial(rel.id, material));
   } catch (e) { next(e); }
 });
@@ -257,6 +272,7 @@ router.delete('/:id/materials/:mid', auth, async (req, res, next) => {
     rel.materials = materials.filter((item) => item.id !== req.params.mid);
     await db.set(`relative:${rel.id}`, JSON.stringify(rel));
     await blobs.remove(material.key);
+    await quota.charge(req.user.id, -(material.file_size || 0));
     res.json({ success: true });
   } catch (e) { next(e); }
 });
@@ -275,13 +291,21 @@ router.delete('/:id', auth, async (req, res, next) => {
       await blobs.remove(material.key);
     }
 
+    let freedBytes = (rel.materials || []).reduce((sum, item) => sum + (item.file_size || 0), 0);
+
     // Clean up chat messages
     const chatIds = await db.zrange(`chats:${req.params.id}`, 0, -1);
     if (chatIds && chatIds.length > 0) {
       const chatKeys = chatIds.map(cid => `chat:${cid}`);
+      const chatRaws = await db.mget(...chatKeys);
+      freedBytes += chatRaws.filter(Boolean).reduce((sum, raw) => {
+        const chat = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        return sum + (chat?.file_size || 0);
+      }, 0);
       await db.del(...chatKeys);
       await db.del(`chats:${req.params.id}`);
     }
+    await quota.charge(req.user.id, -freedBytes);
 
     res.json({ success: true });
   } catch (e) { next(e); }
@@ -336,6 +360,8 @@ router.post('/:id/chat', auth, upload.single('file'), async (req, res, next) => 
     const message = typeof req.body.message === 'string' ? req.body.message.trim() : '';
     const reply = req.body.reply.trim();
 
+    if (isVoice) await quota.assertQuota(req.user.id, req.file.size);
+
     const uid = uuidv4();
     const userMsg = {
       id: uid, relative_id: req.params.id, role: 'user',
@@ -351,6 +377,7 @@ router.post('/:id/chat', auth, upload.single('file'), async (req, res, next) => 
     }
     await db.set(`chat:${uid}`, JSON.stringify(userMsg));
     await db.zadd(`chats:${req.params.id}`, Date.now(), uid);
+    if (isVoice) await quota.charge(req.user.id, req.file.size);
 
     const aid = uuidv4();
     const aiMsg = {

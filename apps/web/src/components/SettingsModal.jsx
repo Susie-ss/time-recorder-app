@@ -26,6 +26,8 @@ export default function SettingsModal({ onClose }) {
   const [model, setModel] = useState(getModelSettings)
   const [errors, setErrors] = useState({})
   const [loading, setLoading] = useState(false)
+  const [testing, setTesting] = useState(false)
+  const [testResult, setTestResult] = useState(null)
   const clearError = (key) => setErrors((current) => (current[key] ? { ...current, [key]: '' } : current))
   const setModelField = (key, value) => {
     setModel((current) => ({ ...current, [key]: value }))
@@ -35,6 +37,24 @@ export default function SettingsModal({ onClose }) {
   const chooseTheme = (value) => {
     applyTheme(value)
     setTheme(value)
+  }
+
+  const runConnectionTest = async () => {
+    setTesting(true)
+    setTestResult(null)
+    try {
+      const data = await api.post('/ai/test', {
+        provider: 'custom',
+        baseUrl: model.chatBaseUrl,
+        apiKey: model.apiKey,
+        model: model.chatModel
+      })
+      setTestResult({ ok: true, message: `连接成功，模型已回复${data.reply ? `：「${data.reply}」` : ''}` })
+    } catch (err) {
+      setTestResult({ ok: false, message: '连接失败：' + err })
+    } finally {
+      setTesting(false)
+    }
   }
 
   const save = async () => {
@@ -165,6 +185,27 @@ export default function SettingsModal({ onClose }) {
               <p className="text-[10px] leading-relaxed text-slate-500">
                 Key 只加密保存在这台设备上，不会写进服务器数据库。换设备或清除浏览器数据后需要重新填写。
               </p>
+              <button
+                type="button"
+                onClick={runConnectionTest}
+                disabled={testing || !model.chatBaseUrl?.trim() || !model.chatModel?.trim() || !model.apiKey?.trim()}
+                aria-label="测试模型连接"
+                className="w-full py-2.5 rounded-xl border border-indigo-500/60 text-indigo-300 text-xs font-bold disabled:opacity-40 active:scale-95 transition-all"
+              >
+                {testing ? '正在测试…' : '测试连接'}
+              </button>
+              {testResult && (
+                <p
+                  role="status"
+                  className={`text-[10px] leading-relaxed rounded-xl px-3 py-2 border ${
+                    testResult.ok
+                      ? 'text-emerald-400 bg-emerald-950/20 border-emerald-900/30'
+                      : 'text-red-400 bg-red-950/20 border-red-900/30'
+                  }`}
+                >
+                  {testResult.message}
+                </p>
+              )}
               <p className="text-[10px] leading-relaxed text-slate-400 pt-1">
                 要让照片动起来，还需填写支持「图片转视频」的服务接口（返回视频地址）：
               </p>

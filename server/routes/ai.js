@@ -69,6 +69,60 @@ async function fetchWithTimeout(url, options, timeoutMs) {
   }
 }
 
+// DNS/连接失败会以 TypeError("fetch failed") 抛出，转成可读的 502 而不是 500。
+function isNetworkError(e) {
+  return e instanceof TypeError && /fetch/i.test(e.message || '');
+}
+
+// Small connectivity probe so the settings screen can verify a custom model
+// without sending a real chat message.
+router.post('/test', auth, async (req, res, next) => {
+  try {
+    const provider = req.body.provider === 'custom' ? 'custom' : 'free';
+    let target;
+    let model;
+    const headers = { 'Content-Type': 'application/json' };
+    if (provider === 'custom') {
+      target = chatCompletionsUrl(req.body.baseUrl);
+      const apiKey = typeof req.body.apiKey === 'string' ? req.body.apiKey.trim() : '';
+      if (!apiKey || apiKey.length > 500) throw httpError(400, '请填写模型 Key');
+      model = typeof req.body.model === 'string' ? req.body.model.trim().slice(0, 100) : '';
+      if (!model) throw httpError(400, '请填写模型名称');
+      headers.Authorization = `Bearer ${apiKey}`;
+    } else {
+      target = safeUrl(FREE_CHAT_URL);
+      model = 'openai';
+    }
+
+    const upstream = await fetchWithTimeout(target, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        model,
+        messages: [{ role: 'user', content: '回复"连接成功"四个字' }],
+        max_tokens: 16
+      })
+    }, 20000);
+
+    const text = await upstream.text();
+    if (!upstream.ok) {
+      return res.status(502).json({ ok: false, error: `模型服务返回 ${upstream.status}，请检查接口地址、Key 和模型名` });
+    }
+    let data = null;
+    try { data = JSON.parse(text); } catch { data = null; }
+    const reply = data?.choices?.[0]?.message?.content;
+    if (typeof reply !== 'string' || !reply.trim()) {
+      return res.status(502).json({ ok: false, error: '模型没有返回文字内容' });
+    }
+    res.json({ ok: true, reply: reply.trim().slice(0, 100) });
+  } catch (e) {
+    if (e.status) return res.status(e.status).json({ ok: false, error: e.message });
+    if (e.name === 'AbortError') return res.status(504).json({ ok: false, error: '模型服务响应超时' });
+    if (isNetworkError(e)) return res.status(502).json({ ok: false, error: '无法连接模型服务，请检查接口地址和端口是否正确' });
+    next(e);
+  }
+});
+
 router.post('/chat', auth, async (req, res, next) => {
   try {
     const provider = req.body.provider === 'custom' ? 'custom' : 'free';
@@ -110,6 +164,7 @@ router.post('/chat', auth, async (req, res, next) => {
   } catch (e) {
     if (e.status) return res.status(e.status).json({ error: e.message });
     if (e.name === 'AbortError') return res.status(504).json({ error: '模型服务响应超时' });
+    if (isNetworkError(e)) return res.status(502).json({ error: '无法连接模型服务，请检查接口地址和端口是否正确' });
     next(e);
   }
 });

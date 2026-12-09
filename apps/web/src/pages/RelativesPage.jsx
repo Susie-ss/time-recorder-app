@@ -4,7 +4,7 @@ import Modal from '../components/Modal'
 import FieldError from '../components/FieldError'
 import { getAIResponse } from '../lib/ai'
 import { generateReply, requestPhotoAnimation } from '../lib/aiChat'
-import { getModelSettings, hasAnimation } from '../lib/modelSettings'
+import { getModelSettings, effectiveProvider, hasCustomChat, hasAnimation } from '../lib/modelSettings'
 import { fetchDecryptedBlob, fetchDecryptedChatBlob } from '../lib/crypto'
 import { compressImageFile } from '../lib/image'
 import { describeMediaError, openMediaStream } from '../lib/media'
@@ -853,7 +853,7 @@ function AIVoiceBubble({ message, speaking, onSpeak }) {
 }
 
 function ChatModal({ rel, onClose }) {
-  const { fetchChat, sendChat, showToast } = useStore()
+  const { fetchChat, sendChat, updateRelative, showToast } = useStore()
   const [messages, setMessages] = useState([])
   const [input, setInput] = useState('')
   const [loading, setLoading] = useState(false)
@@ -1068,9 +1068,18 @@ function ChatModal({ rel, onClose }) {
     window.speechSynthesis.speak(utterance)
   }
 
-  const modeNote = settings.provider === 'free'
+  const changeProvider = async (value) => {
+    try {
+      await updateRelative(rel.id, { chat_provider: value || null })
+      showToast(value ? '已为 TA 记住这个聊天模型' : '已恢复跟随全局设置', 'success')
+    } catch (err) {
+      showToast('保存失败：' + err, 'error')
+    }
+  }
+
+  const modeNote = effectiveProvider(rel) === 'free'
     ? '回复来自免费在线模型，内容会发送给第三方服务。聊天记录加密后才会上传。'
-    : settings.provider === 'custom' && settings.chatBaseUrl && settings.apiKey
+    : effectiveProvider(rel) === 'custom'
       ? '回复来自你配置的模型服务，内容会先发给它。聊天记录加密后才会上传。'
       : '回复由本机生成，聊天和语音加密后才会上传。'
 
@@ -1085,6 +1094,20 @@ function ChatModal({ rel, onClose }) {
           </div>
         </div>
 
+        <div className="flex items-center justify-between mb-3 flex-shrink-0">
+          <span className="text-[10px] font-semibold text-slate-500">聊天模型</span>
+          <select
+            value={rel.chat_provider || ''}
+            onChange={(event) => changeProvider(event.target.value)}
+            aria-label={`选择和${rel.name}聊天用的模型`}
+            className="text-[11px] bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5 text-slate-200 outline-none focus:ring-1 focus:ring-indigo-500"
+          >
+            <option value="">跟随全局设置</option>
+            <option value="local">本机模板</option>
+            <option value="free">免费在线</option>
+            {hasCustomChat(settings) && <option value="custom">自定义模型</option>}
+          </select>
+        </div>
         <p className="text-[10px] leading-relaxed text-amber-200/70 bg-amber-950/20 border border-amber-900/20 rounded-xl px-3 py-2 mb-3 flex-shrink-0">
           {modeNote}
         </p>

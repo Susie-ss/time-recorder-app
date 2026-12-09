@@ -298,7 +298,7 @@ function AddMessageModal({ onClose }) {
       const stream = await openMediaStream(constraints)
       streamRef.current = stream
       const candidates = form.type === 'video'
-        ? ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4']
+        ? ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']
         : ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4']
       const mimeType = candidates.find((type) => MediaRecorder.isTypeSupported?.(type)) || ''
       const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined)
@@ -531,12 +531,14 @@ function AddMessageModal({ onClose }) {
 function DecryptedMedia({ messageId, type }) {
   const [url, setUrl] = useState('')
   const [status, setStatus] = useState('loading')
+  const [playError, setPlayError] = useState(false)
 
   useEffect(() => {
     let active = true
     let objectUrl = ''
     setStatus('loading')
     setUrl('')
+    setPlayError(false)
     fetchDecryptedMessageBlob(messageId)
       .then((blob) => {
         if (!active) return
@@ -553,9 +555,18 @@ function DecryptedMedia({ messageId, type }) {
 
   if (status === 'loading') return <p className="text-xs text-slate-500">附件解密中…</p>
   if (status === 'error') return <p className="text-xs text-red-400">附件加载失败，请稍后重试</p>
-  return type === 'video'
-    ? <video src={url} controls playsInline className="w-full rounded-xl max-h-64 bg-black" />
-    : <audio src={url} controls className="w-full" />
+  return (
+    <div className="space-y-1.5">
+      {type === 'video'
+        ? <video src={url} controls playsInline onError={() => setPlayError(true)} className="w-full rounded-xl max-h-64 bg-black" />
+        : <audio src={url} controls onError={() => setPlayError(true)} className="w-full" />}
+      {playError && (
+        <p className="text-[10px] text-amber-400 leading-relaxed">
+          这个设备可能不支持该格式，直接播放失败时可以点「导出原文件」用系统播放器打开。
+        </p>
+      )}
+    </div>
+  )
 }
 
 function MessageDetailModal({ msg, onClose, onDelete, onEdit }) {
@@ -696,7 +707,7 @@ function EditMessageModal({ msg, onClose, onDone }) {
       const stream = await openMediaStream(constraints)
       streamRef.current = stream
       const candidates = msg.type === 'video'
-        ? ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4']
+        ? ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']
         : ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4']
       const mimeType = candidates.find((type) => MediaRecorder.isTypeSupported?.(type)) || ''
       const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined)

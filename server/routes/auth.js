@@ -112,6 +112,19 @@ router.patch('/profile', auth, async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+// Revokes the current session family: bumping token_version invalidates every
+// token signed before it, including ones on other devices.
+router.post('/logout', auth, async (req, res, next) => {
+  try {
+    const raw = await db.get(`user:${req.user.id}`);
+    const user = raw ? JSON.parse(raw) : null;
+    if (!user) return res.status(404).json({ error: '用户不存在' });
+    user.token_version = (user.token_version || 0) + 1;
+    await db.set(`user:${user.id}`, JSON.stringify(user));
+    res.json({ success: true });
+  } catch (e) { next(e); }
+});
+
 // Each demo login creates an isolated ephemeral account so concurrent visitors
 // never share data. Logging out deletes the account and its data immediately.
 router.post('/demo/login', async (req, res, next) => {

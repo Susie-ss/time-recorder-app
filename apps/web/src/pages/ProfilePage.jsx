@@ -3,6 +3,7 @@ import { useStore } from '../store'
 import api from '../api/client'
 import FieldError from '../components/FieldError'
 import { encryptContent, decryptContent } from '../lib/crypto'
+import { exportAllData, saveExportZip } from '../lib/exportData'
 import { LogOut, Pencil, Check, X, Camera } from 'lucide-react'
 
 function compressImage(file, maxSize = 256, quality = 0.82) {
@@ -36,6 +37,8 @@ export default function ProfilePage() {
   const [nameError, setNameError] = useState('')
   const [avatarError, setAvatarError] = useState('')
   const [confirmLogout, setConfirmLogout] = useState(false)
+  const [exporting, setExporting] = useState(false)
+  const [exportError, setExportError] = useState('')
   const fileRef = useRef()
   const nameRef = useRef()
 
@@ -109,6 +112,20 @@ export default function ProfilePage() {
       setAvatarError('头像更新失败：' + err)
     } finally {
       setAvatarSaving(false)
+    }
+  }
+
+  const handleExportAll = async () => {
+    setExporting(true)
+    setExportError('')
+    try {
+      const blob = await exportAllData()
+      const name = await saveExportZip(blob)
+      showToast('已导出：' + name, 'success')
+    } catch (err) {
+      setExportError('导出失败：' + err)
+    } finally {
+      setExporting(false)
     }
   }
 
@@ -201,6 +218,23 @@ export default function ProfilePage() {
             {user?.last_heartbeat ? new Date(user.last_heartbeat).toLocaleString('zh-CN') : '未确认'}
           </span>
         </div>
+      </div>
+
+      <div className="glass-card p-4 rounded-2xl border border-slate-800 shadow-sm space-y-2">
+        <div className="flex justify-between items-center">
+          <p className="text-xs font-bold text-slate-300">全部数据导出</p>
+          <button
+            onClick={handleExportAll}
+            disabled={exporting}
+            className="min-h-9 px-4 rounded-xl bg-indigo-600/80 hover:bg-indigo-600 text-white text-xs font-bold disabled:opacity-50 active:scale-95 transition-all"
+          >
+            {exporting ? '打包中…' : '导出 zip'}
+          </button>
+        </div>
+        <p className="text-[11px] text-slate-400 leading-relaxed">
+          导出的 zip 里是解密后的明文备份（留声、资产、陪伴资料和附件），请妥善保管，不要发给陌生人。App 内会尝试调起系统分享，浏览器会直接下载。
+        </p>
+        {exportError && <FieldError>{exportError}</FieldError>}
       </div>
 
       <div className="glass-card p-4 rounded-2xl border border-slate-800 shadow-sm space-y-1.5">

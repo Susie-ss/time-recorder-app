@@ -1,6 +1,6 @@
 import api from '../api/client'
 import { getAIResponse } from './ai'
-import { getModelSettings, hasCustomChat, hasAnimation } from './modelSettings'
+import { getModelSettings, effectiveProvider, hasAnimation } from './modelSettings'
 import { fetchDecryptedBlob, getToken } from './crypto'
 import { compressBlobToDataUrl } from './image'
 import { isNativeShell, nativeApiOrigin } from './apiBase.js'
@@ -36,8 +36,8 @@ export function buildSystemPrompt(relative) {
 export async function generateReply(relative, history = [], userText = '') {
   const fallback = () => ({ text: getAIResponse(relative, userText), online: false })
   const settings = getModelSettings()
-  if (settings.provider === 'local') return fallback()
-  if (settings.provider === 'custom' && !hasCustomChat(settings)) return fallback()
+  const provider = effectiveProvider(relative)
+  if (provider === 'local') return fallback()
 
   const messages = [{ role: 'system', content: buildSystemPrompt(relative) }]
   for (const item of (Array.isArray(history) ? history : []).slice(-12)) {
@@ -48,7 +48,7 @@ export async function generateReply(relative, history = [], userText = '') {
   messages.push({ role: 'user', content: userText || '（用户发来一段语音，请自然回应）' })
 
   const data = await api.post('/ai/chat', {
-    provider: settings.provider,
+    provider,
     baseUrl: settings.chatBaseUrl,
     apiKey: settings.apiKey,
     model: settings.chatModel,

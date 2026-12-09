@@ -54,9 +54,14 @@ export const useStore = create((set, get) => ({
 
   logout: async () => {
     const { user, token } = get()
-    if (user?.is_demo && token) {
+    if (token) {
       try {
-        await api.post('/auth/demo/logout')
+        if (user?.is_demo) {
+          await api.post('/auth/demo/logout')
+        } else {
+          // Server bumps token_version so this and any other device's token die.
+          await api.post('/auth/logout')
+        }
       } catch {
         // the local session still has to be cleared
       }
@@ -219,6 +224,13 @@ export const useStore = create((set, get) => ({
   deleteRelative: async (id) => {
     await api.delete(`/relatives/${id}`)
     set((state) => ({ relatives: state.relatives.filter((relative) => relative.id !== id) }))
+  },
+
+  updateRelative: async (id, patch) => {
+    const data = await api.patch(`/relatives/${id}`, patch)
+    const mapped = mapRelative(data)
+    set((state) => ({ relatives: state.relatives.map((relative) => (relative.id === id ? mapped : relative)) }))
+    return mapped
   },
 
   addRelativeMaterial: async (id, { kind, file }) => {
