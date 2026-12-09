@@ -8,6 +8,7 @@ import { getModelSettings, effectiveProvider, hasCustomChat, hasAnimation } from
 import { fetchDecryptedBlob, fetchDecryptedChatBlob } from '../lib/crypto'
 import { compressImageFile } from '../lib/image'
 import { describeMediaError, openMediaStream } from '../lib/media'
+import { ttsSpeak, ttsStop } from '../lib/tts'
 import { useBackHandler } from '../lib/backStack'
 import { ListSkeleton, ListError } from '../components/ListState'
 import {
@@ -888,7 +889,7 @@ function ChatModal({ rel, onClose }) {
   }
 
   const stopSpeech = () => {
-    try { window.speechSynthesis?.cancel() } catch { /* noop */ }
+    ttsStop()
     setSpeakingId(null)
   }
 
@@ -1047,25 +1048,22 @@ function ChatModal({ rel, onClose }) {
       showToast('没有可朗读的文字', 'warning')
       return
     }
-    if (!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') {
-      showToast('当前环境不支持语音播放', 'warning')
-      return
-    }
     if (speakingId === message.id) {
       stopSpeech()
       return
     }
-    try { window.speechSynthesis.cancel() } catch { /* noop */ }
-    const utterance = new SpeechSynthesisUtterance(message.content)
-    utterance.lang = 'zh-CN'
-    utterance.rate = 0.95
-    const voices = window.speechSynthesis.getVoices()
-    const zhVoice = voices.find((voice) => /^zh/i.test(voice.lang) || /Chinese|中文|普通话/i.test(voice.name))
-    if (zhVoice) utterance.voice = zhVoice
-    utterance.onend = () => setSpeakingId((current) => current === message.id ? null : current)
-    utterance.onerror = () => setSpeakingId((current) => current === message.id ? null : current)
+    stopSpeech()
     setSpeakingId(message.id)
-    window.speechSynthesis.speak(utterance)
+    ttsSpeak(message.content, {
+      onEnd: () => setSpeakingId((current) => current === message.id ? null : current),
+      onError: () => {
+        setSpeakingId((current) => current === message.id ? null : current)
+        showToast('当前环境不支持语音播放', 'warning')
+      }
+    }).catch(() => {
+      setSpeakingId((current) => current === message.id ? null : current)
+      showToast('朗读失败：这台设备可能没有中文语音包，可在系统设置里安装文字转语音引擎', 'warning')
+    })
   }
 
   const changeProvider = async (value) => {
