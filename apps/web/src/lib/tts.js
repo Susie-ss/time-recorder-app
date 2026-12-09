@@ -1,6 +1,10 @@
-import { isNativeShell } from './apiBase'
+import { apiBaseUrl, isNativeShell } from './apiBase'
+import { getToken } from './crypto'
 
 let nativeModule = null
+let currentAudio = null
+// text -> blob URL；同一条回复重复朗读直接复用，上限 50 条 FIFO 淘汰
+const audioCache = new Map()
 
 async function nativeTTS() {
   if (!nativeModule) {
@@ -9,13 +13,83 @@ async function nativeTTS() {
   return nativeModule.TextToSpeech
 }
 
-export async function ttsSpeak(text, { onEnd, onError } = {}) {
-  if (isNativeShell()) {
-    const TTS = await nativeTTS()
-    await TTS.speak({ text, lang: 'zh-CN', rate: 1.0, pitch: 1.0, volume: 1.0 })
+async function fetchCloudSpeech(text) {
+  const token = getToken()
+  const res = await fetch(`${apiBaseUrl()}/ai/tts`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {})
+    },
+    body: JSON.stringify({ text: text.slice(0, 800) })
+  })
+  if (!res.ok) throw new Error(`tts ${res.status}`)
+  const blob = await res.blob()
+  if (!blob.size) throw new Error('tts empty')
+  return blob
+}
+
+function cachePut(text, url) {
+  audioCache.set(text, url)
+  if (audioCache.size > 50) {
+    const oldest = audioCache.keys().next().value
+    try { URL.revokeObjectURL(audioCache.get(oldest)) } catch { /* noop */ }
+    audioCache.delete(oldest)
+  }
+}
+
+async function playCloud(text, { onEnd, onError }) {
+  let url = audioCache.get(text)
+  if (!url) {
+    const blob = await fetchCloudSpeech(text)
+    url = URL.createObjectURL(blob)
+    cachePut(text, url)
+  }
+  const audio = new Audio(url)
+  currentAudio = audio
+  audio.onended = () => {
+    if (currentAudio === audio) currentAudio = null
     onEnd?.()
+  }
+  audio.onerror = () => {
+    if (currentAudio === audio) currentAudio = null
+    onError?.()
+  }
+  try {
+    await audio.play()
+  } catch (e) {
+    if (currentAudio === audio) currentAudio = null
+    throw e
+  }
+}
+
+export async function ttsSpeak(text, { onEnd, onError } = {}) {
+  // 云端神经语音优先，失败回退本机引擎（插件 → Web Speech）
+  try {
+    await playCloud(text, { onEnd, onError })
+    return
+  } catch (e) {
+    if (currentAudio) {
+      try { currentAudio.pause() } catch { /* noop */ }
+      currentAudio = null
+    }
+    if (e?.name === 'AbortError') {
+      // 主动停止，不算失败
+      return
+    }
+  }
+
+  if (isNativeShell()) {
+    try {
+      const TTS = await nativeTTS()
+      await TTS.speak({ text, lang: 'zh-CN', rate: 1.0, pitch: 1.0, volume: 1.0 })
+      onEnd?.()
+    } catch {
+      onError?.()
+    }
     return
   }
+
   if (!('speechSynthesis' in window) || typeof SpeechSynthesisUtterance === 'undefined') {
     onError?.()
     return
@@ -33,6 +107,10 @@ export async function ttsSpeak(text, { onEnd, onError } = {}) {
 }
 
 export async function ttsStop() {
+  if (currentAudio) {
+    try { currentAudio.pause() } catch { /* noop */ }
+    currentAudio = null
+  }
   if (isNativeShell()) {
     try {
       const TTS = await nativeTTS()

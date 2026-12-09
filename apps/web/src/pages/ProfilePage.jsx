@@ -240,7 +240,7 @@ export default function ProfilePage() {
       <div className="glass-card p-4 rounded-2xl border border-slate-800 shadow-sm space-y-1.5">
         <p className="text-xs font-bold text-slate-300">隐私边界说明</p>
         <p className="text-[11px] text-slate-400 leading-relaxed">
-          正文、标题、标签、聊天内容、头像和附件都在你的设备上加密后再上传。陪伴回复按设置而定：免费在线或自定义模型会先把对话发给对应服务，本机模板则完全在设备内生成。服务器仍能看到文件名、大小、类型、创建时间、账号邮箱这类必要信息，但看不到内容。
+          正文、标题、标签、聊天内容、头像和附件都在你的设备上加密后再上传。陪伴回复按设置而定：免费在线或自定义模型会先把对话发给对应服务，本机模板则完全在设备内生成。朗读回复时，回复文字会发送给微软的语音服务生成真人音色。服务器仍能看到文件名、大小、类型、创建时间、账号邮箱这类必要信息，但看不到内容。
         </p>
       </div>
 

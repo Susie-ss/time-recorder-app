@@ -1,11 +1,13 @@
 const express = require('express');
 const { auth } = require('../middleware/auth');
+const { MsEdgeTTS, OUTPUT_FORMAT } = require('msedge-tts');
 
 const router = express.Router();
 
 const FREE_CHAT_URL = 'https://text.pollinations.ai/openai';
 const PRIVATE_HOST_RE = /^(localhost|127\.|0\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)/i;
 const ALLOW_INSECURE = process.env.NODE_ENV === 'test' && process.env.AI_ALLOW_INSECURE === '1';
+const TTS_VOICES = new Set(['zh-CN-XiaoxiaoNeural', 'zh-CN-YunxiNeural', 'zh-CN-YunjianNeural', 'zh-CN-XiaoyiNeural']);
 
 function httpError(status, message) {
   const err = new Error(message);
@@ -119,6 +121,48 @@ router.post('/test', auth, async (req, res, next) => {
     if (e.status) return res.status(e.status).json({ ok: false, error: e.message });
     if (e.name === 'AbortError') return res.status(504).json({ ok: false, error: '模型服务响应超时' });
     if (isNetworkError(e)) return res.status(502).json({ ok: false, error: '无法连接模型服务，请检查接口地址和端口是否正确' });
+    next(e);
+  }
+});
+
+// 陪伴聊天朗读：Edge 神经语音合成（真人音色），失败时客户端回退本机 TTS。
+router.post('/tts', auth, async (req, res, next) => {
+  try {
+    const text = typeof req.body.text === 'string' ? req.body.text.trim() : '';
+    if (!text) throw httpError(400, '朗读内容不能为空');
+    if (text.length > 800) throw httpError(400, '朗读内容过长');
+    const voice = TTS_VOICES.has(req.body.voice) ? req.body.voice : 'zh-CN-XiaoxiaoNeural';
+
+    const synth = (async () => {
+      const tts = new MsEdgeTTS();
+      try {
+        await tts.setMetadata(voice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3);
+        const { audioStream } = await tts.toStream(text);
+        const chunks = [];
+        await new Promise((resolve, reject) => {
+          audioStream.on('data', (chunk) => chunks.push(Buffer.from(chunk)));
+          audioStream.on('end', resolve);
+          audioStream.on('error', reject);
+        });
+        return Buffer.concat(chunks);
+      } finally {
+        try { await tts.close(); } catch { /* already closed */ }
+      }
+    })();
+
+    const buffer = await Promise.race([
+      synth,
+      new Promise((_, reject) => setTimeout(() => reject(Object.assign(new Error('语音合成超时'), { name: 'AbortError' })), 20000))
+    ]);
+    if (!buffer || !buffer.length) return res.status(502).json({ error: '语音服务没有返回音频' });
+
+    res.setHeader('Content-Type', 'audio/mpeg');
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(buffer);
+  } catch (e) {
+    if (e.status) return res.status(e.status).json({ error: e.message });
+    if (e.name === 'AbortError') return res.status(504).json({ error: '语音合成超时，请稍后再试' });
+    if (isNetworkError(e)) return res.status(502).json({ error: '无法连接语音服务，请稍后再试' });
     next(e);
   }
 });
