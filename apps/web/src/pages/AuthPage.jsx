@@ -12,6 +12,8 @@ export default function AuthPage() {
   const [demoLoading, setDemoLoading] = useState(false)
   const [errors, setErrors] = useState({})
   const [demoError, setDemoError] = useState('')
+  const [hint, setHint] = useState(null) // null=未查询 ''=没有提示
+  const [hintBusy, setHintBusy] = useState(false)
   const nameRef = useRef()
   const emailRef = useRef()
   const passwordRef = useRef()
@@ -26,6 +28,25 @@ export default function AuthPage() {
   const set = (key, value) => {
     setForm((current) => ({ ...current, [key]: value }))
     if (errors[key]) setErrors((current) => ({ ...current, [key]: '' }))
+    if (key === 'email') setHint(null)
+  }
+
+  const lookupHint = async () => {
+    const email = form.email.trim()
+    if (!email) {
+      setErrors((current) => ({ ...current, email: '先填注册时的邮箱，再查看密码提示' }))
+      emailRef.current?.focus()
+      return
+    }
+    setHintBusy(true)
+    try {
+      const data = await api.post('/auth/hint', { email })
+      setHint(data.hint || '')
+    } catch (err) {
+      setErrors((current) => ({ ...current, submit: String(err) }))
+    } finally {
+      setHintBusy(false)
+    }
   }
 
   const loadData = async () => {
@@ -164,6 +185,23 @@ export default function AuthPage() {
               className="w-full p-4 bg-slate-800 border-none rounded-2xl text-sm text-white focus:ring-1 focus:ring-blue-500 outline-none"
             />
             <FieldError id="err-auth-password">{errors.password}</FieldError>
+            {mode === 'login' && (
+              <div className="mt-2 space-y-1.5">
+                <button
+                  type="button"
+                  onClick={lookupHint}
+                  disabled={hintBusy}
+                  className="text-xs text-blue-400 underline underline-offset-2 disabled:opacity-50"
+                >
+                  {hintBusy ? '查询中…' : '忘记密码？查看密码提示'}
+                </button>
+                {hint !== null && (
+                  <p role="status" className="text-xs text-slate-300 leading-relaxed">
+                    {hint ? <>密码提示：<span className="text-amber-300">{hint}</span></> : '这个账号没有设置密码提示。密码无法找回，加密内容也无法恢复。'}
+                  </p>
+                )}
+              </div>
+            )}
           </div>
 
           {mode === 'register' && (

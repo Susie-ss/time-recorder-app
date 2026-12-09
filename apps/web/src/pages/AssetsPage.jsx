@@ -4,7 +4,7 @@ import Modal from '../components/Modal'
 import FieldError from '../components/FieldError'
 import { ListSkeleton, ListError } from '../components/ListState'
 import { fetchDecryptedBlob, downloadEncryptedFile } from '../lib/crypto'
-import { Plus, FileText, Image, File, Trash2, Download } from 'lucide-react'
+import { Plus, FileText, Image, File, Trash2, Download, Search } from 'lucide-react'
 
 const TYPE_INFO = {
   text:     { label: '文本', icon: FileText, color: 'purple' },
@@ -67,9 +67,15 @@ function EncryptedImage({ asset, className }) {
 export default function AssetsPage() {
   const { assets, addAsset, deleteAsset, showToast, dataStatus, fetchAssets } = useStore()
   const [modal, setModal] = useState(null) // null | 'add' | { asset }
+  const [query, setQuery] = useState('')
 
   const openDetail = (asset) => setModal({ asset })
   const closeModal = () => setModal(null)
+
+  const q = query.trim().toLowerCase()
+  const visible = q
+    ? assets.filter((asset) => [asset.title, asset.content, ...(asset.tags || [])].some((value) => String(value || '').toLowerCase().includes(q)))
+    : assets
 
   const handleDelete = async (id) => {
     if (!confirm('确定删除这项资产？')) return
@@ -99,6 +105,19 @@ export default function AssetsPage() {
         </button>
       </div>
 
+      {assets.length > 0 && (
+        <div className="relative">
+          <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <input
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="搜索标题、内容或标签"
+            aria-label="搜索资产"
+            className="w-full bg-slate-800 text-white text-sm rounded-xl pl-10 pr-4 py-3 outline-none focus:ring-1 focus:ring-blue-500"
+          />
+        </div>
+      )}
+
       {dataStatus.assets === 'loading' && assets.length === 0 ? (
         <ListSkeleton rows={3} />
       ) : dataStatus.assets === 'error' && assets.length === 0 ? (
@@ -108,9 +127,14 @@ export default function AssetsPage() {
           <File className="w-10 h-10 mx-auto mb-3 text-slate-600" />
           <p>点右上角的 +，添加第一项资产</p>
         </div>
+      ) : visible.length === 0 ? (
+        <div className="text-center py-16 text-slate-500 text-sm">
+          <Search className="w-10 h-10 mx-auto mb-3 text-slate-600" />
+          <p>没有找到匹配的资产</p>
+        </div>
       ) : (
         <div className="space-y-3">
-          {assets.map((asset) => {
+          {visible.map((asset) => {
             const { icon: Icon, label, subtitle } = typeMeta(asset)
             return (
               <div

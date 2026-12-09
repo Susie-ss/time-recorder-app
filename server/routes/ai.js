@@ -1,13 +1,13 @@
 const express = require('express');
 const { auth } = require('../middleware/auth');
 const { MsEdgeTTS, OUTPUT_FORMAT } = require('msedge-tts');
+const { TTS_VOICES } = require('../ttsVoices');
 
 const router = express.Router();
 
 const FREE_CHAT_URL = 'https://text.pollinations.ai/openai';
 const PRIVATE_HOST_RE = /^(localhost|127\.|0\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)/i;
 const ALLOW_INSECURE = process.env.NODE_ENV === 'test' && process.env.AI_ALLOW_INSECURE === '1';
-const TTS_VOICES = new Set(['zh-CN-XiaoxiaoNeural', 'zh-CN-YunxiNeural', 'zh-CN-YunjianNeural', 'zh-CN-XiaoyiNeural']);
 
 function httpError(status, message) {
   const err = new Error(message);

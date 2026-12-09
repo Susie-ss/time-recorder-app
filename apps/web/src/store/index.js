@@ -147,6 +147,18 @@ export const useStore = create((set, get) => ({
     }
   },
 
+  loadMoreMessages: async () => {
+    const { messages, messagesHasMore } = get()
+    if (!messagesHasMore) return
+    const data = await api.get(`/messages?limit=100&offset=${messages.length}`)
+    const rows = (data.messages || []).map(mapMessage)
+    set((state) => ({
+      messages: [...state.messages, ...rows.filter((row) => !state.messages.some((m) => m.id === row.id))],
+      messagesTotal: Number.isFinite(data.total) ? data.total : state.messagesTotal,
+      messagesHasMore: !!data.hasMore
+    }))
+  },
+
   addMessage: async ({ type, title, content = '', recipient, contact = '', send_type, send_time = '', file = null }) => {
     if ((type === 'audio' || type === 'video') && !file) {
       throw new Error('请先完成录制后再保存')
@@ -165,7 +177,7 @@ export const useStore = create((set, get) => ({
     }
     const data = await apiUpload('/messages', formData)
     const mapped = mapMessage(data)
-    set((state) => ({ messages: [mapped, ...state.messages] }))
+    set((state) => ({ messages: [mapped, ...state.messages], messagesTotal: state.messagesTotal + 1 }))
     return mapped
   },
 
@@ -189,7 +201,10 @@ export const useStore = create((set, get) => ({
 
   deleteMessage: async (id) => {
     await api.delete(`/messages/${id}`)
-    set((state) => ({ messages: state.messages.filter((message) => message.id !== id) }))
+    set((state) => ({
+      messages: state.messages.filter((message) => message.id !== id),
+      messagesTotal: Math.max(0, state.messagesTotal - 1)
+    }))
   },
 
   fetchRelatives: async () => {

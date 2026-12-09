@@ -7,6 +7,7 @@ const blobs = require('../blob-store');
 const { auth } = require('../middleware/auth');
 const { fileFilter, MAX_FILE_SIZE } = require('../upload-policy');
 const quota = require('../quota');
+const { TTS_VOICES } = require('../ttsVoices');
 
 const router = express.Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MAX_FILE_SIZE }, fileFilter });
@@ -142,6 +143,15 @@ router.patch('/:id', auth, async (req, res, next) => {
         rel.chat_provider = req.body.chat_provider;
       } else {
         return res.status(400).json({ error: '模型偏好无效' });
+      }
+    }
+    if (req.body.tts_voice !== undefined) {
+      if (req.body.tts_voice === null || req.body.tts_voice === '') {
+        rel.tts_voice = null;
+      } else if (TTS_VOICES.has(req.body.tts_voice)) {
+        rel.tts_voice = req.body.tts_voice;
+      } else {
+        return res.status(400).json({ error: '朗读音色无效' });
       }
     }
 

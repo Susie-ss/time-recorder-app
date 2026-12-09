@@ -3,6 +3,7 @@ const bcrypt = require('bcryptjs');
 const { v4: uuidv4 } = require('uuid');
 const db = require('../db');
 const { signToken, auth } = require('../middleware/auth');
+const quota = require('../quota');
 const {
   DEMO_USERS_KEY,
   pruneExpiredDemoUsers,
@@ -106,9 +107,36 @@ router.patch('/profile', auth, async (req, res, next) => {
       }
       user.heartbeat_interval = Math.round(interval);
     }
+    if (req.body.password_hint !== undefined) {
+      const hint = req.body.password_hint;
+      if (hint !== null && (typeof hint !== 'string' || hint.length > 60)) {
+        return res.status(400).json({ error: '密码提示最多 60 个字' });
+      }
+      user.password_hint = hint ? hint.trim() : null;
+    }
 
     await db.set(`user:${req.user.id}`, JSON.stringify(user));
     res.json(toSafeUser(user));
+  } catch (e) { next(e); }
+});
+
+// 附件空间用量，给「我的」页显示进度条。
+router.get('/storage', auth, async (req, res, next) => {
+  try {
+    res.json({ used: await quota.getUsage(req.user.id), max: quota.MAX_USER_STORAGE });
+  } catch (e) { next(e); }
+});
+
+// 忘记密码时给本人看的提示。只返回用户自己填的文字；邮箱不存在时同样
+// 返回 null，不区分「没设置」和「没注册」以外的信息。
+router.post('/hint', async (req, res, next) => {
+  try {
+    const email = normEmail(req.body.email);
+    if (!validEmail(email)) return res.status(400).json({ error: '请输入注册时的邮箱' });
+    const uid = await db.get(`user:email:${email}`);
+    const raw = uid ? await db.get(`user:${uid}`) : null;
+    const user = raw ? JSON.parse(raw) : null;
+    res.json({ hint: user?.password_hint || null });
   } catch (e) { next(e); }
 });
 

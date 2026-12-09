@@ -1055,6 +1055,7 @@ function ChatModal({ rel, onClose }) {
     stopSpeech()
     setSpeakingId(message.id)
     ttsSpeak(message.content, {
+      voice: rel.tts_voice || null,
       onEnd: () => setSpeakingId((current) => current === message.id ? null : current),
       onError: () => {
         setSpeakingId((current) => current === message.id ? null : current)
@@ -1070,6 +1071,15 @@ function ChatModal({ rel, onClose }) {
     try {
       await updateRelative(rel.id, { chat_provider: value || null })
       showToast(value ? '已为 TA 记住这个聊天模型' : '已恢复跟随全局设置', 'success')
+    } catch (err) {
+      showToast('保存失败：' + err, 'error')
+    }
+  }
+
+  const changeVoice = async (value) => {
+    try {
+      await updateRelative(rel.id, { tts_voice: value || null })
+      showToast(value ? '已为 TA 记住这个朗读音色' : '已恢复默认音色', 'success')
     } catch (err) {
       showToast('保存失败：' + err, 'error')
     }
@@ -1092,7 +1102,7 @@ function ChatModal({ rel, onClose }) {
           </div>
         </div>
 
-        <div className="flex items-center justify-between mb-3 flex-shrink-0">
+        <div className="flex items-center justify-between mb-1.5 flex-shrink-0">
           <span className="text-[10px] font-semibold text-slate-500">聊天模型</span>
           <select
             value={rel.chat_provider || ''}
@@ -1104,6 +1114,20 @@ function ChatModal({ rel, onClose }) {
             <option value="local">本机模板</option>
             <option value="free">免费在线</option>
             {hasCustomChat(settings) && <option value="custom">自定义模型</option>}
+          </select>
+        </div>
+        <div className="flex items-center justify-between mb-3 flex-shrink-0">
+          <span className="text-[10px] font-semibold text-slate-500">朗读音色</span>
+          <select
+            value={rel.tts_voice || ''}
+            onChange={(event) => changeVoice(event.target.value)}
+            aria-label={`选择${rel.name}回复的朗读音色`}
+            className="text-[11px] bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5 text-slate-200 outline-none focus:ring-1 focus:ring-indigo-500"
+          >
+            <option value="">默认 · 晓晓（女声）</option>
+            <option value="zh-CN-XiaoyiNeural">晓伊（活泼女声）</option>
+            <option value="zh-CN-YunxiNeural">云希（年轻男声）</option>
+            <option value="zh-CN-YunjianNeural">云健（沉稳男声）</option>
           </select>
         </div>
         <p className="text-[10px] leading-relaxed text-amber-200/70 bg-amber-950/20 border border-amber-900/20 rounded-xl px-3 py-2 mb-3 flex-shrink-0">

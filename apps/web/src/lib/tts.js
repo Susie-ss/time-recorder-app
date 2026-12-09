@@ -13,7 +13,7 @@ async function nativeTTS() {
   return nativeModule.TextToSpeech
 }
 
-async function fetchCloudSpeech(text) {
+async function fetchCloudSpeech(text, voice) {
   const token = getToken()
   const res = await fetch(`${apiBaseUrl()}/ai/tts`, {
     method: 'POST',
@@ -21,7 +21,7 @@ async function fetchCloudSpeech(text) {
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {})
     },
-    body: JSON.stringify({ text: text.slice(0, 800) })
+    body: JSON.stringify(voice ? { text: text.slice(0, 800), voice } : { text: text.slice(0, 800) })
   })
   if (!res.ok) throw new Error(`tts ${res.status}`)
   const blob = await res.blob()
@@ -38,12 +38,16 @@ function cachePut(text, url) {
   }
 }
 
-async function playCloud(text, { onEnd, onError }) {
-  let url = audioCache.get(text)
+// 同一条回复换了音色要重新合成，缓存键带上音色。
+const cacheKey = (text, voice) => (voice ? `${voice}\n${text}` : text)
+
+async function playCloud(text, voice, { onEnd, onError }) {
+  const key = cacheKey(text, voice)
+  let url = audioCache.get(key)
   if (!url) {
-    const blob = await fetchCloudSpeech(text)
+    const blob = await fetchCloudSpeech(text, voice)
     url = URL.createObjectURL(blob)
-    cachePut(text, url)
+    cachePut(key, url)
   }
   const audio = new Audio(url)
   currentAudio = audio
@@ -63,10 +67,10 @@ async function playCloud(text, { onEnd, onError }) {
   }
 }
 
-export async function ttsSpeak(text, { onEnd, onError } = {}) {
+export async function ttsSpeak(text, { voice = null, onEnd, onError } = {}) {
   // 云端神经语音优先，失败回退本机引擎（插件 → Web Speech）
   try {
-    await playCloud(text, { onEnd, onError })
+    await playCloud(text, voice, { onEnd, onError })
     return
   } catch (e) {
     if (currentAudio) {

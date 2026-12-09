@@ -6,7 +6,7 @@ import FieldError from '../components/FieldError'
 import { ListSkeleton, ListError } from '../components/ListState'
 import { fetchDecryptedMessageBlob, downloadDecryptedMessageFile } from '../lib/crypto'
 import { describeMediaError, openMediaStream } from '../lib/media'
-import { Plus, FileText, Mic, Video, Trash2, Edit3, Square, Download, Play, Pause } from 'lucide-react'
+import { Plus, FileText, Mic, Video, Trash2, Edit3, Square, Download, Play, Pause, Search } from 'lucide-react'
 
 const TYPE_INFO = {
   text:  { label: '纯文字信件',  icon: FileText, color: 'purple' },
@@ -55,8 +55,18 @@ function sendLabel(msg) {
 }
 
 export default function MessagesPage() {
-  const { messages, addMessage, updateMessage, deleteMessage, showToast, dataStatus, fetchMessages } = useStore()
+  const { messages, messagesTotal, messagesHasMore, addMessage, updateMessage, deleteMessage, showToast, dataStatus, fetchMessages, loadMoreMessages } = useStore()
   const [modal, setModal] = useState(null)
+  const [query, setQuery] = useState('')
+  const [typeFilter, setTypeFilter] = useState('all')
+  const [loadingMore, setLoadingMore] = useState(false)
+
+  const q = query.trim().toLowerCase()
+  const visible = messages.filter((msg) => {
+    if (typeFilter !== 'all' && msg.type !== typeFilter) return false
+    if (!q) return true
+    return [msg.title, msg.recipient, msg.content, msg.contact].some((value) => String(value || '').toLowerCase().includes(q))
+  })
 
   const handleDelete = async (id) => {
     if (!confirm('确定删除这个留声舱？')) return
@@ -66,6 +76,19 @@ export default function MessagesPage() {
       setModal(null)
     } catch (e) { showToast(e, 'error') }
   }
+
+  const handleLoadMore = async () => {
+    setLoadingMore(true)
+    try {
+      await loadMoreMessages()
+    } catch (e) {
+      showToast('加载更多失败：' + e, 'error')
+    } finally {
+      setLoadingMore(false)
+    }
+  }
+
+  const remaining = Math.max(messagesTotal - messages.length, 0)
 
   return (
     <section className="py-4 space-y-6">
@@ -83,6 +106,37 @@ export default function MessagesPage() {
         把想说的话写下来，或录一段声音、视频。换设备登录也能解密回听，原文件可以导出。
       </p>
 
+      {messages.length > 0 && (
+        <div className="space-y-2">
+          <div className="relative">
+            <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="搜索标题、收件人或内容"
+              aria-label="搜索留声"
+              className="w-full bg-slate-800 text-white text-sm rounded-xl pl-10 pr-4 py-3 outline-none focus:ring-1 focus:ring-purple-500"
+            />
+          </div>
+          <div className="flex gap-2" role="group" aria-label="按类型筛选">
+            {[['all', '全部'], ['text', '文字'], ['audio', '语音'], ['video', '视频']].map(([value, label]) => (
+              <button
+                key={value}
+                onClick={() => setTypeFilter(value)}
+                aria-pressed={typeFilter === value}
+                className={`min-h-9 px-3.5 rounded-full text-xs font-semibold border transition-all ${
+                  typeFilter === value
+                    ? 'bg-purple-600/30 border-purple-500/60 text-purple-200'
+                    : 'bg-slate-800/60 border-slate-700 text-slate-400'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {dataStatus.messages === 'loading' && messages.length === 0 ? (
         <ListSkeleton rows={2} />
       ) : dataStatus.messages === 'error' && messages.length === 0 ? (
@@ -92,9 +146,14 @@ export default function MessagesPage() {
           <Mic className="w-10 h-10 mx-auto mb-3 text-slate-600" />
           <p>点右上角的 +，留下第一封留声</p>
         </div>
+      ) : visible.length === 0 ? (
+        <div className="col-span-2 text-center py-16 text-slate-500 text-sm">
+          <Search className="w-10 h-10 mx-auto mb-3 text-slate-600" />
+          <p>没有找到匹配的留声</p>
+        </div>
       ) : (
         <div className="grid grid-cols-2 gap-3">
-          {messages.map((msg) => {
+          {visible.map((msg) => {
             const ti = TYPE_INFO[msg.type]
             const tc = TYPE_CLASSES[ti.color]
             const Icon = ti.icon
@@ -142,6 +201,16 @@ export default function MessagesPage() {
             )
           })}
         </div>
+      )}
+
+      {messagesHasMore && (
+        <button
+          onClick={handleLoadMore}
+          disabled={loadingMore}
+          className="w-full min-h-11 rounded-2xl bg-slate-800/60 text-slate-300 text-xs font-bold active:scale-95 transition-all disabled:opacity-50"
+        >
+          {loadingMore ? '加载中…' : `加载更早的留声（还有 ${remaining} 封）`}
+        </button>
       )}
 
       {modal?.type === 'add' && (
@@ -222,9 +291,28 @@ function InlineAudioButton({ messageId }) {
   )
 }
 
+const EMPTY_MESSAGE_FORM = { type: 'text', title: '', content: '', recipient: '', contact: '', send_type: 'death_immediate', send_time: '' }
+const DRAFT_FIELDS = ['type', 'title', 'content', 'recipient', 'contact', 'send_type', 'send_time']
+
+// 写到一半的信存在本机，误关弹窗或被打断后再次打开可以接着写。
+function loadMessageDraft(key) {
+  try {
+    const saved = JSON.parse(localStorage.getItem(key) || 'null')
+    if (saved && [saved.title, saved.content, saved.recipient, saved.contact].some((v) => String(v || '').trim())) {
+      const form = { ...EMPTY_MESSAGE_FORM }
+      DRAFT_FIELDS.forEach((k) => { if (saved[k] !== undefined && saved[k] !== null) form[k] = saved[k] })
+      return { form, restored: true }
+    }
+  } catch { /* 损坏的草稿直接忽略 */ }
+  return { form: EMPTY_MESSAGE_FORM, restored: false }
+}
+
 function AddMessageModal({ onClose }) {
-  const { addMessage, showToast } = useStore()
-  const [form, setForm] = useState({ type: 'text', title: '', content: '', recipient: '', contact: '', send_type: 'death_immediate', send_time: '' })
+  const { user, addMessage, showToast } = useStore()
+  const draftKey = `draft:message:${user?.id || 'anon'}`
+  const [initial] = useState(() => loadMessageDraft(draftKey))
+  const [form, setForm] = useState(initial.form)
+  const [draftRestored, setDraftRestored] = useState(initial.restored)
   const [loading, setLoading] = useState(false)
   const [mediaBlob, setMediaBlob] = useState(null)
   const [previewUrl, setPreviewUrl] = useState('')
@@ -242,6 +330,25 @@ function AddMessageModal({ onClose }) {
   const set = (k, v) => {
     setForm(f => ({ ...f, [k]: v }))
     if (errors[k]) setErrors((current) => ({ ...current, [k]: '' }))
+  }
+
+  useEffect(() => {
+    try {
+      const hasText = [form.title, form.content, form.recipient, form.contact].some((v) => String(v || '').trim())
+      if (hasText) {
+        const draft = {}
+        DRAFT_FIELDS.forEach((k) => { draft[k] = form[k] })
+        localStorage.setItem(draftKey, JSON.stringify(draft))
+      } else {
+        localStorage.removeItem(draftKey)
+      }
+    } catch { /* 存储不可用时跳过草稿 */ }
+  }, [form, draftKey])
+
+  const discardDraft = () => {
+    setForm({ ...EMPTY_MESSAGE_FORM })
+    try { localStorage.removeItem(draftKey) } catch { /* noop */ }
+    setDraftRestored(false)
   }
 
   const stopStream = () => {
@@ -387,6 +494,7 @@ function AddMessageModal({ onClose }) {
           })
         : null)
       await addMessage({ ...form, content, file })
+      try { localStorage.removeItem(draftKey) } catch { /* noop */ }
       showToast('留声舱已创建', 'success')
       handleClose()
     } catch (e) { setErrors((current) => ({ ...current, submit: String(e) })) }
@@ -397,6 +505,12 @@ function AddMessageModal({ onClose }) {
     <Modal onClose={handleClose}>
       <div className="space-y-4">
         <h3 className="text-lg font-bold text-white">新建留声舱</h3>
+        {draftRestored && (
+          <div className="flex items-center justify-between rounded-xl bg-amber-950/30 border border-amber-800/30 px-3 py-2">
+            <p className="text-[11px] text-amber-200">已恢复上次没写完的草稿</p>
+            <button onClick={discardDraft} className="min-h-9 px-2 text-[11px] font-semibold text-amber-300 underline underline-offset-2">清空</button>
+          </div>
+        )}
         <div className="grid grid-cols-3 gap-2">
           {Object.entries(TYPE_INFO).map(([v, { label, icon: Icon, color }]) => {
             const tc = TYPE_CLASSES[color]
